@@ -1239,9 +1239,10 @@ class Vehicle {
   }
 }
 
-/* car vs car: 2D oriented boxes, impulse at deepest corner */
-function collideCars(A, B) {
-  if (A.ghost > 0 || B.ghost > 0) return;
+/* car vs car: 2D oriented boxes, impulse at deepest corner. opt.noImpulse: only push apart; opt.dmg scales damage.
+   Returns true when an impulse was applied. */
+function collideCars(A, B, opt) {
+  if (A.ghost > 0 || B.ghost > 0) return false;
   const dx = B.pos[0] - A.pos[0], dz = B.pos[2] - A.pos[2];
   if (dx * dx + dz * dz > 36) return;
   if (Math.abs(B.pos[1] - A.pos[1]) > 1.6) return;
@@ -1261,7 +1262,7 @@ function collideCars(A, B) {
       }
     }
   }
-  if (!best) return;
+  if (!best) return false;
   // normal points from Q towards P
   const { P, Q, nx, nz, pen, cx, cz } = best;
   const rpx = cx - P.pos[0], rpz = cz - P.pos[2], rqx = cx - Q.pos[0], rqz = cz - Q.pos[2];
@@ -1270,19 +1271,21 @@ function collideCars(A, B) {
   const rvx = vpx - vqx, rvz = vpz - vqz, vn = rvx * nx + rvz * nz;
   const rnp = rpx * nz - rpz * nx, rnq = rqx * nz - rqz * nx;
   const invM = 1 / P.m + 1 / Q.m + rnp * rnp / P.Iy + rnq * rnq / Q.Iy;
-  if (vn < 0) {
+  const hit = vn < 0 && !(opt && opt.noImpulse), dsh = 0.5 * (opt && opt.dmg != null ? opt.dmg : 1);
+  if (hit) {
     const ee = Math.min(P.dmg.restitution(-vn), Q.dmg.restitution(-vn)), j = -(1 + ee) * vn / invM;
     const tx = rvx - nx * vn, tz = rvz - nz * vn, tl = Math.hypot(tx, tz) + 1e-6, jt = Math.min(0.25 * j, tl / invM * 0.5);
     const Jx = nx * j - tx / tl * jt, Jz = nz * j - tz / tl * jt;
     P.vel[0] += Jx / P.m; P.vel[2] += Jz / P.m; Q.vel[0] -= Jx / Q.m; Q.vel[2] -= Jz / Q.m;
     P.w[1] += (rpx * Jz - rpz * Jx) / P.Iy * -1; Q.w[1] -= (rqx * Jz - rqz * Jx) / Q.Iy * -1;
-    P.dmg.impact(P.toLocal(rpx, 0, rpz, [0, 0, 0]), P.toLocal(nx, 0, nz, [0, 0, 0]), -vn, 1 / invM, ee, 0.5, 'car');
-    Q.dmg.impact(Q.toLocal(rqx, 0, rqz, [0, 0, 0]), Q.toLocal(-nx, 0, -nz, [0, 0, 0]), -vn, 1 / invM, ee, 0.5, 'car');
+    P.dmg.impact(P.toLocal(rpx, 0, rpz, [0, 0, 0]), P.toLocal(nx, 0, nz, [0, 0, 0]), -vn, 1 / invM, ee, dsh, 'car');
+    Q.dmg.impact(Q.toLocal(rqx, 0, rqz, [0, 0, 0]), Q.toLocal(-nx, 0, -nz, [0, 0, 0]), -vn, 1 / invM, ee, dsh, 'car');
     if (-vn > 1.0) { P.events.push({ type: 'impact', v: -vn, x: cx, y: P.pos[1], z: cz }); Q.events.push({ type: 'impact', v: -vn, x: cx, y: Q.pos[1], z: cz }); }
   }
   const tot = P.m + Q.m;
   P.pos[0] += nx * pen * Q.m / tot; P.pos[2] += nz * pen * Q.m / tot;
   Q.pos[0] -= nx * pen * P.m / tot; Q.pos[2] -= nz * pen * P.m / tot;
+  return hit;
 }
 
 /* ==== MODULE: damage ====
@@ -6642,8 +6645,8 @@ function crashEmit(model, v, dt) {
    object: lobby fields (car, ready, host, the host's race settings) and, while racing, their car's state at 20 Hz.
    Each player simulates only their own car; other players' cars are drawn about a tenth of a second behind real
    time, interpolated between updates. Start is two-phase (load, then go) so slow loaders cannot miss it, and the
-   countdown is timed from when the host's "go" arrived, so no clock agreement is needed. Ghost mode: players never
-   collide. Everything received is untrusted: numbers are checked, choices clamped, names set as text. */
+   countdown is timed from when the host's "go" arrived, so no clock agreement is needed. Full contact: each screen
+   resolves crashes for its own car against the others' extrapolated positions (see hitRemote). Everything received is untrusted: numbers are checked, choices clamped, names set as text. */
 /* WebSocket transport for the hosted version: same shape as a presence room, but rooms are race codes on our own server */
 class WSRoom {
   constructor(url) { this.url = url; this.ws = null; this.id = null; this.code = null; this.hostId = null; this.mine = {}; this.map = new Map(); this.ls = []; this.cs = []; this.up = false; this.retry = 0; this.serverHost = true; this.lastErr = null; this.off = null; this.halfRtt = 0; this.sync = []; this.pingN = 0; this.pingT = null; this.open(); }
@@ -6732,7 +6735,7 @@ const NET = {
     this.joinedAt = performance.now(); this.code = code; this.host = !!host; this.ready = true; this.st = 'lobby'; this.set = null; this.seqSeen = 0; this.phase = ''; this.msg = '';   // everyone in the lobby races unless they sit out
     if (R.joinCode) { R.joinCode(code); this.lobby = { presence: p => R.presence(p), peers: () => R.peers(), leave: () => R.leaveCode() }; }
     else this.lobby = { presence: p => R.presence(p), peers: () => R.peers().filter(q => q.presence && q.presence.code === me.code),
-      leave: () => R.presence({ code: null, st: null, k: null, set: null, h: null, rdy: null, lap: null, ft: null, bt: null }) };
+      leave: () => R.presence({ code: null, gh: null, st: null, k: null, set: null, h: null, rdy: null, lap: null, ft: null, bt: null }) };
     this.push(); this.dirty = true; this.onPeers(); this.renderPanel();
   },
   async leave() {
@@ -6802,37 +6805,66 @@ const NET = {
     const now = performance.now(); if (now - this.sendT < 50) return; this.sendT = now;
     const g = this.game, c = g.player, v = c.v, r = x => Math.round(x * 1000) / 1000;
     if (this.st !== 'race') this.st = 'race';
-    this.lobby.presence({ st: c.finished ? 'fin' : 'race', car: g.settings.car, lap: c.lap, ft: c.finished ? r(c.finishTime) : null, bt: isFinite(c.best) ? r(c.best) : null,
+    this.lobby.presence({ st: c.finished ? 'fin' : 'race', gh: v.ghost > 0 ? 1 : 0, car: g.settings.car, lap: c.lap, ft: c.finished ? r(c.finishTime) : null, bt: isFinite(c.best) ? r(c.best) : null,
       k: [r(v.pos[0]), r(v.pos[1]), r(v.pos[2]), r(v.q[0]), r(v.q[1]), r(v.q[2]), r(v.q[3]), r(v.vel[0]), r(v.vel[1]), r(v.vel[2]), r(v.steer), v.brake > 0.05 ? 1 : 0, v.gear | 0, Math.round(v.rpm)] }).catch(() => {});
   },
-  /* draw other players' cars a little behind real time, interpolated between their updates */
+  /* contact between my car and another player's car. Each screen moves only its own car; the other car's share of
+     the push is kept on its copy here for a moment, until their own screen's reaction arrives. One impulse per
+     contact (then only pushing apart for 250 ms), reduced damage at most every half second, and no contact until
+     two cars have first separated (start grid, late joiners, respawns). */
+  hitRemote(me, c) {
+    const n = c.net; if (!n) return;
+    const A = me.v, B = c.v;
+    if (!n.solid || me.finished || A.ghost > 0) { n.sep = true; return; }
+    if (n.sep) { const dx = B.pos[0] - A.pos[0], dz = B.pos[2] - A.pos[2], need = (A.spec.length + B.spec.length) / 2; if (dx * dx + dz * dz > need * need) n.sep = false; else return; }
+    const t = performance.now(), vx = B.vel[0], vz = B.vel[2], w = B.w[1], px = B.pos[0], pz = B.pos[2];
+    if (collideCars(A, B, { noImpulse: t < n.latch, dmg: t < n.dmgT ? 0 : 0.5 })) { n.latch = t + 250; n.dmgT = t + 500; }
+    n.pv[0] += B.vel[0] - vx; n.pv[1] += B.vel[2] - vz; n.pw += B.w[1] - w; n.pp[0] += B.pos[0] - px; n.pp[1] += B.pos[2] - pz;
+  },
+  /* draw other players' cars where they are now: their latest update carried forward by its age */
   updateRemotes(dt) {
     const g = this.game; if (!g.mp) return;
     for (const p of this.peers()) {
       if (p.isMe) continue; const k = p.presence && p.presence.k;
       if (!Array.isArray(k) || k.length !== 14 || !k.every(Number.isFinite)) continue;
       let b = this.buf.get(p.peer); if (!b) this.buf.set(p.peer, b = []);
-      const last = b[b.length - 1]; if (!last || last.t !== p.updatedAt) { b.push({ t: p.updatedAt, k, ft: Number.isFinite(p.presence.ft) ? p.presence.ft : null, lap: Number.isFinite(p.presence.lap) ? Math.max(0, Math.min(99, Math.round(p.presence.lap))) : null }); if (b.length > 40) b.shift(); }
+      const last = b[b.length - 1]; if (!last || last.t !== p.updatedAt) { b.push({ t: p.updatedAt, k, ft: Number.isFinite(p.presence.ft) ? p.presence.ft : null, lap: Number.isFinite(p.presence.lap) ? Math.max(0, Math.min(99, Math.round(p.presence.lap))) : null, gh: p.presence.gh === 1 }); if (b.length > 40) b.shift(); }
       if (p.presence.st === 'race' && !g.cars.some(c => c.remote === p.peer)) g.addRemote(p.peer);   // a driver who joined mid-race appears on this screen too
     }
-    const rt = Date.now() - 110, K = new Array(14); this.lastRt = rt;
+    const now = Date.now(), dtc = Math.min(dt, 0.1), half = (this.room && this.room.halfRtt) || 0;
+    const head = k => Math.atan2(-2 * (k[3] * k[5] + k[4] * k[6]), -(1 - 2 * (k[3] * k[3] + k[4] * k[4])));   // heading of a sample's quaternion
     for (const c of g.cars) {
       if (!c.remote) continue; const b = this.buf.get(c.remote); if (!b || !b.length) continue;
-      let i = b.length - 1; while (i > 0 && b[i].t > rt) i--;
-      const s0 = b[i], s1 = b[i + 1]; let ext = 0;
-      if (s1 && s0.t <= rt) { const u = Math.max(0, Math.min(1, (rt - s0.t) / Math.max(1, s1.t - s0.t))); let dq = 0; for (let j = 3; j < 7; j++) dq += s0.k[j] * s1.k[j]; const sg = dq < 0 ? -1 : 1;
-        for (let j = 0; j < 14; j++) K[j] = j >= 3 && j < 7 ? s0.k[j] + (s1.k[j] * sg - s0.k[j]) * u : s0.k[j] + (s1.k[j] - s0.k[j]) * u; }
-      else { for (let j = 0; j < 14; j++) K[j] = s0.k[j]; ext = Math.max(0, Math.min(0.25, (rt - s0.t) / 1000)); }
-      const v = c.v, ql = Math.hypot(K[3], K[4], K[5], K[6]) || 1;
-      v.pos[0] = K[0] + K[7] * ext; v.pos[1] = K[1] + K[8] * ext; v.pos[2] = K[2] + K[9] * ext;
-      v.q[0] = K[3] / ql; v.q[1] = K[4] / ql; v.q[2] = K[5] / ql; v.q[3] = K[6] / ql; v.updateR();
-      v.vel[0] = K[7]; v.vel[1] = K[8]; v.vel[2] = K[9]; v.w[0] = v.w[1] = v.w[2] = 0;
+      const s1 = b[b.length - 1], s0 = b.length > 1 ? b[b.length - 2] : null, K = s1.k, v = c.v;
+      const n = c.net || (c.net = { t: 0, e: [0, 0, 0], q: null, yr: 0, pv: [0, 0], pw: 0, pp: [0, 0], sep: true, latch: 0, dmgT: 0, solid: false });
+      const fresh = s1.t !== n.t;
+      if (fresh && s0 && s1.t - s0.t > 10) { let d = head(K) - head(s0.k); d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; n.yr = Math.max(-3, Math.min(3, d / ((s1.t - s0.t) / 1000))); }   // turn rate from the last two updates
+      /* where the car is now: its last update, carried forward along its current turn by the update's age
+         (time since the server got it, plus the sender's upload delay, about half a round trip and half the 50 ms send interval) */
+      const age = Math.max(0, Math.min(0.25, (now - s1.t + half + 25) / 1000)), th = n.yr * age, ch = Math.cos(th / 2), sh = Math.sin(th / 2), ca = Math.cos(th), sa = Math.sin(th);
+      const tx = K[0] + (K[7] * ch + K[9] * sh) * age, ty = K[1], tz = K[2] + (-K[7] * sh + K[9] * ch) * age;
+      const qx = K[3], qy = K[4], qz = K[5], qw = K[6], ql = Math.hypot(qx, qy, qz, qw) || 1;
+      const T = [(ch * qx + sh * qz) / ql, (ch * qy + sh * qw) / ql, (ch * qz - sh * qx) / ql, (ch * qw - sh * qy) / ql];
+      const kd = Math.exp(-dtc / 0.15);
+      if (fresh) {   // a new update: blend away the jump between where the car was drawn and where it now should be
+        if (n.t) { n.e[0] = v.pos[0] - n.pp[0] - tx; n.e[1] = v.pos[1] - ty; n.e[2] = v.pos[2] - n.pp[1] - tz; if (Math.hypot(n.e[0], n.e[1], n.e[2]) > 6) n.e[0] = n.e[1] = n.e[2] = 0; }
+        n.t = s1.t;
+      } else { n.e[0] *= kd; n.e[1] *= kd; n.e[2] *= kd; }
+      // my screen's share of a collision with this car, kept until their own reaction arrives over the network
+      n.pp[0] += n.pv[0] * dtc; n.pp[1] += n.pv[1] * dtc; n.pv[0] *= kd; n.pv[1] *= kd; n.pw *= kd; n.pp[0] *= kd; n.pp[1] *= kd;
+      if (!n.q) n.q = T.slice();
+      else { const u = 1 - Math.exp(-dtc / 0.06), sg = n.q[0] * T[0] + n.q[1] * T[1] + n.q[2] * T[2] + n.q[3] * T[3] < 0 ? -1 : 1; for (let j = 0; j < 4; j++) n.q[j] += (T[j] * sg - n.q[j]) * u; const l = Math.hypot(n.q[0], n.q[1], n.q[2], n.q[3]) || 1; for (let j = 0; j < 4; j++) n.q[j] /= l; }
+      v.pos[0] = tx + n.e[0] + n.pp[0]; v.pos[1] = ty + n.e[1]; v.pos[2] = tz + n.e[2] + n.pp[1];
+      v.q[0] = n.q[0]; v.q[1] = n.q[1]; v.q[2] = n.q[2]; v.q[3] = n.q[3]; v.updateR();
+      v.vel[0] = K[7] * ca + K[9] * sa + n.pv[0]; v.vel[1] = 0; v.vel[2] = -K[7] * sa + K[9] * ca + n.pv[1]; v.w[0] = v.w[2] = 0; v.w[1] = n.yr + n.pw;
       const R = v.R, spd = Math.hypot(K[7], K[8], K[9]), fl = -(K[7] * R[2] + K[8] * R[5] + K[9] * R[8]);
       v.speed = spd; v.vLong = fl; v.vLat = K[7] * R[0] + K[8] * R[3] + K[9] * R[6]; v.steer = K[10]; v.brake = K[11]; v.gear = K[12]; v.rpm = K[13]; v.throttle = K[11] ? 0 : 0.6;
       for (let w = 0; w < 4; w++) { const wh = v.wheels[w]; wh.omega = fl / wh.r; wh.spin += wh.omega * dt; wh.steer = w < 2 ? K[10] : 0; }
-      const ft = b[b.length - 1].ft; if (ft != null && !c.finished) { c.finished = true; c.finishTime = ft; }
-      if (b[b.length - 1].lap != null) c.lap = b[b.length - 1].lap;   // standings use each driver's own lap count, so late arrivals rank correctly
-      const gone = Date.now() - b[b.length - 1].t > 4000; c.model.group.visible = !gone; if (c.model.shadow) c.model.shadow.visible = !gone;   // a driver who left fades from the track
+      const ft = s1.ft; if (ft != null && !c.finished) { c.finished = true; c.finishTime = ft; }
+      if (s1.lap != null) c.lap = s1.lap;   // standings use each driver's own lap count, so late arrivals rank correctly
+      const gone = now - s1.t > 4000; c.model.group.visible = !gone; if (c.model.shadow) c.model.shadow.visible = !gone;   // a driver who left fades from the track
+      // solid unless they are respawning, finished, or their updates have stalled (then you pass through them)
+      n.solid = !gone && now - s1.t < 400 && !c.finished && !s1.gh; v.ghost = n.solid ? 0 : 1; if (!n.solid) n.sep = true;
     }
   },
   /* ---------- lobby panel (built with DOM nodes; anything from other players is set as text) ---------- */
@@ -6847,7 +6879,7 @@ const NET = {
     if (sig === this.sig && E_ok(this.el)) return; this.sig = sig;
     const E = this.el, mk = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
     E.textContent = '';
-    const head = mk('div', 'bh'), h2 = mk('h2', null, 'Race with others'); h2.id = 'hNet'; head.append(h2); if (this.lobby) head.append(mk('span', null, 'Ghost mode: no contact between players')); E.append(head);
+    const head = mk('div', 'bh'), h2 = mk('h2', null, 'Race with others'); h2.id = 'hNet'; head.append(h2); if (this.lobby) head.append(mk('span', null, 'Full contact: cars can crash into each other')); E.append(head);
     if (!this.room) { E.append(mk('p', 'net-note', 'Multiplayer runs on the hosted version of Shutterspeed, on its own website. This copy is single-player.')); return; }
     const linkTxt = (this.room.connected() ? 'Server connected' : 'Connecting to the server\u2026') + (this.lobby ? ' \u00b7 ' + this.peers().length + (this.peers().length === 1 ? ' driver' : ' drivers') + ' in this race' : '') + (this.err ? ' \u00b7 ' + ({ full: 'that race is full', busy: 'server busy', bad_code: 'codes are 3 to 8 letters or digits' }[this.err] || 'error ' + this.err) : '');
     const linkEl = mk('p', 'net-dim', linkTxt); linkEl.id = 'netLink';
@@ -6863,7 +6895,7 @@ const NET = {
     top.append(mk('span', 'net-dim', 'Race code'), codeEl); E.append(top);
     const hp = this.peers().filter(p => p.presence && p.presence.h === true).sort(this.byLabel)[0] || null, hs = hp && hp.presence && hp.presence.set, trk = hs ? TRACK_DEFS[Math.max(0, Math.min(TRACK_DEFS.length - 1, Math.round(+hs.trk) || 0))] : null;
     if (trk) E.append(mk('p', 'net-dim', trk.name + ', ' + (Math.round(+hs.laps) || 3) + ' laps' + (this.host ? ' (pick the circuit and laps above)' : ', set by the host')));
-    E.append(mk('p', 'net-note', 'Everyone in this lobby races when the host starts. Anyone who joins later drops in at the back of the grid. Cars pass through each other (ghost mode).'));
+    E.append(mk('p', 'net-note', 'Everyone in this lobby races when the host starts. Anyone who joins later drops in at the back of the grid. Cars can crash into each other. You pass through a car that is respawning or has finished.'));
     const ul = mk('ul', 'net-list'); ul.id = 'netList';
     for (const p of this.peers().slice().sort(this.byLabel)) {
       const pr = p.presence || {}, li = mk('li'), spec = CAR_SPECS[this.carOf(p.peer)];
@@ -7166,7 +7198,8 @@ const Game = {
     this.acc += dt; let n = 0; const N = this.cars.length;
     while (this.acc >= PHYS_DT && n < 14) {
       for (let i = 0; i < N; i++) if (!this.cars[i].remote) this.cars[i].v.step(PHYS_DT);
-      for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (!this.cars[i].remote && !this.cars[j].remote) collideCars(this.cars[i].v, this.cars[j].v);
+      for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const a = this.cars[i], b = this.cars[j];
+        if (!a.remote && !b.remote) collideCars(a.v, b.v); else if (a.player || b.player) NET.hitRemote(a.player ? a : b, a.player ? b : a); }
       this.acc -= PHYS_DT; n++;
     }
     if (n >= 14) this.acc = 0;   // never let a slow frame snowball into more physics work
