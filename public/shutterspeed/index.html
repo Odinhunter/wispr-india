@@ -4103,6 +4103,31 @@ void main(){
   col = col * uGain + uLift * (1.0 - col);
   float lu = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(vec3(lu), col, uSat);   // grading: saturation, then contrast around mid grey
   col = clamp((col - 0.45) * uCon + 0.45, 0.0, 1.0);
+  gl_FragColor = vec4(col, dot(col, vec3(0.299, 0.587, 0.114)));   // luma rides in alpha for the anti-aliasing pass
+}`;
+/* Final pass, at screen resolution: FXAA on edges, contrast-limited sharpening on flat areas (keeps a lower render
+   resolution looking crisp when it is scaled up), then film grain and dither. Replaces 4x MSAA, which cost about a third
+   of the frame on its own. */
+const FINAL_FS = `uniform sampler2D tSrc; uniform vec2 uTexel, uRes; uniform float uSharp, uGrain, uTime;
+varying vec2 vUv;
+float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main(){
+  vec4 M = texture2D(tSrc, vUv);
+  vec4 NW = texture2D(tSrc, vUv + vec2(-1.0, -1.0) * uTexel), NE = texture2D(tSrc, vUv + vec2(1.0, -1.0) * uTexel);
+  vec4 SW = texture2D(tSrc, vUv + vec2(-1.0, 1.0) * uTexel), SE = texture2D(tSrc, vUv + vec2(1.0, 1.0) * uTexel);
+  float lMin = min(M.a, min(min(NW.a, NE.a), min(SW.a, SE.a))), lMax = max(M.a, max(max(NW.a, NE.a), max(SW.a, SE.a)));
+  vec3 col;
+  if (lMax - lMin > max(0.0312, lMax * 0.125)) {
+    vec2 dir = vec2(-((NW.a + NE.a) - (SW.a + SE.a)), (NW.a + SW.a) - (NE.a + SE.a));
+    float red = max((NW.a + NE.a + SW.a + SE.a) * 0.03125, 1.0 / 128.0);
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8.0, 8.0) * uTexel;
+    vec4 A = 0.5 * (texture2D(tSrc, vUv - dir / 6.0) + texture2D(tSrc, vUv + dir / 6.0));
+    vec4 B = 0.5 * A + 0.25 * (texture2D(tSrc, vUv - dir * 0.5) + texture2D(tSrc, vUv + dir * 0.5));
+    col = (B.a < lMin || B.a > lMax) ? A.rgb : B.rgb;
+  } else {
+    vec3 mn = min(M.rgb, min(min(NW.rgb, NE.rgb), min(SW.rgb, SE.rgb))), mx = max(M.rgb, max(max(NW.rgb, NE.rgb), max(SW.rgb, SE.rgb)));
+    col = clamp(M.rgb + (M.rgb - 0.25 * (NW.rgb + NE.rgb + SW.rgb + SE.rgb)) * uSharp, mn, mx);
+  }
   col += (h12(vUv * uRes + fract(uTime) * 100.0) - 0.5) * uGrain * (0.35 + 0.65 * (1.0 - col));
   col += (h12(vUv * uRes + 7.0) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0);
@@ -4123,17 +4148,21 @@ class Post {
       exp: sm(EXP_FS, { tLum: { value: null }, tPrev: { value: null }, uDt: { value: 0.016 }, uKey: { value: 0.2 }, uRate: { value: 1.2 }, uMin: { value: 0.55 }, uMax: { value: 2.2 } }),
       comp: sm(COMP_FS, { tColor: { value: null }, tBloom: { value: null }, tExp: { value: null }, tDepth: { value: null }, tNoise: { value: null }, uHaze: { value: 0 }, uBloom: { value: 0.05 }, uVig: { value: 0.3 }, uGrain: { value: 0.03 },
         uTime: { value: 0 }, uCA: { value: 0.0016 }, uExpBias: { value: 1 }, uSunOn: { value: 0 }, uAspect: { value: 1.7 }, uFlare: { value: 1 }, uSunUV: v2(), uRes: v2(),
-        uSunTint: { value: new THREE.Color(1, 0.9, 0.8) }, uLift: { value: new THREE.Color(0.004, 0.006, 0.01) }, uGain: { value: new THREE.Color(1, 1, 1) }, uSat: { value: 1 }, uCon: { value: 1 } })
+        uSunTint: { value: new THREE.Color(1, 0.9, 0.8) }, uLift: { value: new THREE.Color(0.004, 0.006, 0.01) }, uGain: { value: new THREE.Color(1, 1, 1) }, uSat: { value: 1 }, uCon: { value: 1 } }),
+      fin: sm(FINAL_FS, { tSrc: { value: null }, uTexel: v2(), uRes: v2(), uSharp: { value: 0.15 }, uGrain: { value: 0.03 }, uTime: { value: 0 } })
     };
     this.p = { mb: 1, dof: 0, focus: 20, ap: 0 };
   }
-  setSize(w, h, samples) {
-    for (const t of [this.rtScene, this.rtA, this.rtB, this.rtLum, ...(this.mips || [])]) if (t) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); }
+  setSize(w, h, samples, ow, oh) {   // w x h: render resolution; ow x oh: the canvas (the final pass scales up to it)
+    for (const t of [this.rtScene, this.rtA, this.rtB, this.rtLum, this.rtComp, ...(this.mips || [])]) if (t) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); }
     const o = { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.rtScene = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthBuffer: true, stencilBuffer: false, depthTexture: new THREE.DepthTexture(w, h, THREE.FloatType) });
     this.rtA = new THREE.WebGLRenderTarget(w, h, o); this.rtB = new THREE.WebGLRenderTarget(w, h, o);
     this.mips = []; let bw = w, bh = h; for (let i = 0; i < 6; i++) { bw = Math.max(1, bw >> 1); bh = Math.max(1, bh >> 1); this.mips.push(new THREE.WebGLRenderTarget(bw, bh, o)); }
     this.rtLum = new THREE.WebGLRenderTarget(64, 64, o);
+    this.rtComp = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.ow = ow || w; this.oh = oh || h;
+    const f = this.m.fin.uniforms; f.uTexel.value.set(1 / w, 1 / h); f.uRes.value.set(this.ow, this.oh); f.uSharp.value = clamp(0.15 + 0.9 * (1 - w / this.ow), 0.15, 0.6);   // sharpen more the further it scales up
     if (!this.rtExp) this.rtExp = [new THREE.WebGLRenderTarget(1, 1, o), new THREE.WebGLRenderTarget(1, 1, o)];
     this.w = w; this.h = h; this.reset = true;
     this.m.comp.uniforms.uRes.value.set(w, h); this.m.comp.uniforms.uAspect.value = w / h;
@@ -4158,7 +4187,9 @@ class Post {
     const e = m.exp.uniforms, a = this.rtExp[this.expIdx], b = this.rtExp[1 - this.expIdx];
     e.tLum.value = this.rtLum.texture; e.tPrev.value = a.texture; e.uDt.value = dt; this.pass(m.exp, b); this.expIdx = 1 - this.expIdx;
     const c = m.comp.uniforms; c.tColor.value = src.texture; c.tBloom.value = this.mips[0].texture; c.tExp.value = b.texture; c.tDepth.value = this.rtScene.depthTexture; c.tNoise.value = U.uNoise.value; c.uTime.value += dt;
-    this.pass(m.comp, null);
+    this.pass(m.comp, this.rtComp);
+    const f = m.fin.uniforms; f.tSrc.value = this.rtComp.texture; f.uTime.value = c.uTime.value; f.uGrain.value = c.uGrain.value;
+    this.pass(m.fin, null);
     this.prevVP.copy(this.curVP); this.reset = false;
   }
 }
@@ -8302,8 +8333,8 @@ const Game = {
     try { r = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: !!this.auto }); }
     catch (e) { throw new Error('WebGL could not start in this browser. Try a recent Chrome, Edge, Firefox or Safari with hardware acceleration turned on.'); }
     r.outputEncoding = THREE.LinearEncoding; r.toneMapping = THREE.NoToneMapping; r.setClearColor(0x000000, 1); r.setPixelRatio(1);
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer = r; this.gl2 = r.capabilities.isWebGL2;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer = r; this.gl2 = r.capabilities.isWebGL2; this.initPerf();
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 22000); CRASH.root = this.scene;
     this.post = new Post(r); this.audio = new AudioEngine(); CarModel.camPos = this.camera.position;
     this.skids = new SkidMarks(this.scene, 3000); this.baked = new SkidMarks(this.scene, 9000); this.smoke = new Particles(this.scene, 700, false); this.flames = new Particles(this.scene, 200, true);
@@ -8322,8 +8353,8 @@ const Game = {
 
   resize() {
     const Q = QUALITY[this.settings.quality], dpr = Math.min(window.devicePixelRatio || 1, Q.dpr), w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
-    const rw = Math.max(320, Math.round(w * dpr * Q.scale * this.dynScale)), rh = Math.max(180, Math.round(h * dpr * Q.scale * this.dynScale));
-    this.renderer.setSize(rw, rh, false); this.post.setSize(rw, rh, this.gl2 && !(this.tier >= 1) ? Q.msaa : 0);
+    const ow = Math.round(w * dpr), oh = Math.round(h * dpr), rw = Math.max(320, Math.round(ow * Q.scale * this.dynScale)), rh = Math.max(180, Math.round(oh * Q.scale * this.dynScale));
+    this.renderer.setSize(ow, oh, false); this.post.setSize(rw, rh, this.gl2 && !this.noMsaa ? Q.msaa : 0, ow, oh);   // the final pass anti-aliases and scales up to the canvas
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   },
 
@@ -8345,6 +8376,7 @@ const Game = {
     this.post.m.exp.uniforms.uKey.value = P.expKey * 1.35; C.uHaze.value = { ring: 0.2, coast: 0.35, alpine: 0.12, canyon: 1.0 }[def.env];
     this.tvSpots = this.makeTVSpots(); this.miniMap = this.makeMiniMap(); this.bakeMarks(this.track);
     this.setupGrid(true);
+    if (!this.auto) { this.applyCpuTier(); this.applyTier(); }   // keep the governor's reductions on a freshly built track
     this.state = 'menu'; this.updateCamera(0.016, true); this.world.update(0, this.camera);
     try { this.renderer.compile(this.scene, this.camera); } catch (e) { console.warn('Shader warm-up failed', e); }
     this.setProgress(1, 'Ready'); await tick();
@@ -8483,7 +8515,7 @@ const Game = {
     });
     const S = this.settings;
     const bindSel = (id, key, num, after) => { const e = $(id); e.value = String(S[key]); e.addEventListener('change', () => { S[key] = num ? +e.value : e.value; this.save(); if (after) after(); }); };
-    bindSel('optLaps', 'laps', true); bindSel('optOpp', 'opponents', true); bindSel('optAI', 'ai', true); bindSel('optQ', 'quality', false, () => { this.dynScale = 1; this.tier = 0; this.cpuTier = 0; CarModel.noExtra = false; CarModel.farDist = 40; this.renderer.shadowMap.autoUpdate = true; if (this.post) this.post.noDof = false; this.resize(); });
+    bindSel('optLaps', 'laps', true); bindSel('optOpp', 'opponents', true); bindSel('optAI', 'ai', true); bindSel('optQ', 'quality', false, () => { this.dynScale = 1; this.tier = 0; this.cpuTier = 0; CarModel.noExtra = false; CarModel.farDist = 40; this.renderer.shadowMap.autoUpdate = true; if (this.post) this.post.noDof = false; this.noMsaa = false; this.initPerf(); this.resize(); });
     const bindChk = (id, key) => { const e = $(id); e.checked = !!S[key]; e.addEventListener('change', () => { S[key] = e.checked; this.save(); }); };
     bindChk('optAssist', 'assists'); bindChk('optAuto', 'autoBox'); bindChk('optSound', 'sound'); $('optSound').addEventListener('change', () => this.applySound()); $('pSound').onclick = () => this.toggleSound();
     $('raceBtn').addEventListener('click', () => this.startRace(false)); $('watchBtn').addEventListener('click', () => this.startRace(true));
@@ -8849,20 +8881,46 @@ const Game = {
     if (this.showFps) {   // F key: real frame rate on this machine, for tuning
       this.pA = (this.pA || 0) + dt; this.pN = (this.pN || 0) + 1; this.pC = (this.pC || 0) + (this.cpuMs || 0);
       if (this.pA >= 0.5) { if (!this.fpsEl) { const e = this.fpsEl = document.createElement('div'); e.style.cssText = 'position:fixed;left:10px;top:10px;z-index:50;padding:5px 9px;border-radius:6px;background:rgba(0,0,0,.55);color:#fff;font:600 13px/1.3 ui-monospace,Menlo,monospace;pointer-events:none'; document.body.appendChild(e); }
-        this.fpsEl.textContent = Math.round(this.pN / this.pA) + ' fps, ' + (1000 * this.pA / this.pN).toFixed(1) + ' ms (cpu ' + (this.pC / this.pN).toFixed(1) + '), scale ' + Math.round(this.dynScale * 100) + '%, tiers ' + (this.tier || 0) + '/' + (this.cpuTier || 0); this.fpsEl.style.display = 'block'; this.pA = 0; this.pN = 0; this.pC = 0; } }
-    this.fA = (this.fA || 0) + dt; this.fN = (this.fN || 0) + 1; this.cA = (this.cA || 0) + (this.cpuMs || 0);
-    if (this.fA < 1) return;
-    const avg = this.fA / this.fN, cpu = this.cA / this.fN / 1000; this.fA = 0; this.fN = 0; this.cA = 0;
+        this.fpsEl.textContent = Math.round(this.pN / this.pA) + ' fps, ' + (1000 * this.pA / this.pN).toFixed(1) + ' ms (cpu ' + (this.pC / this.pN).toFixed(1) + '), scale ' + Math.round(this.dynScale * 100) + '%' + (this.noMsaa || !QUALITY[this.settings.quality].msaa ? ', fxaa' : ', msaa') + ', tiers ' + (this.tier || 0) + '/' + (this.cpuTier || 0); this.fpsEl.style.display = 'block'; this.pA = 0; this.pN = 0; this.pC = 0; } }
+    this.fA = (this.fA || 0) + dt; this.fN = (this.fN || 0) + 1; this.cA = (this.cA || 0) + (this.cpuMs || 0); (this.fT = this.fT || []).push(dt);
+    const win = this.fA / this.fN > 1 / 40 ? 0.5 : 1; if (this.fA < win) return;   // judge every second, every half second when far too slow
+    const avg = this.fA / this.fN, cpu = this.cA / this.fN / 1000, ft = this.fT.sort((x, y) => x - y), typ = ft[Math.floor(ft.length * 0.9)];
+    this.fA = 0; this.fN = 0; this.cA = 0; this.fT = [];
     this.govCool = Math.max(0, (this.govCool || 0) - 1);
-    // hold 60 fps without flapping: one change at a time with a cooldown, and the right cure for the limit we hit
-    if (avg > 1 / 55) {
-      this.fastN = 0; if (this.govCool > 0) return;
-      if (this.state !== 'menu' && cpu > avg * 0.7 && (this.cpuTier || 0) < 3) { this.cpuTier = (this.cpuTier || 0) + 1; this.applyCpuTier(); this.govCool = 3; return; }   // CPU-bound: less work, not fewer pixels
-      if (this.dynScale > 0.6) { this.dynScale = Math.max(0.6, this.dynScale - (avg > 1 / 35 ? 0.15 : 0.08)); this.resize(); this.govCool = 2; }
+    // hold 60 fps without flapping: one change at a time with a cooldown, and the right cure for the limit we hit.
+    // "typ" is the 90th-percentile frame: more than one frame in ten running late is stutter, while a lone hitch
+    // (garbage collection, a new shader) is not read as a slow machine.
+    if (typ > 1 / 50) {
+      this.okT = 0;
+      if (this.probe) { this.dynScale = this.probe; this.probe = 0; this.probeWait = Math.min(160, (this.probeWait || 10) * 2); this.resize(); this.govCool = 2; this.savePerf(); return; }   // the last step up was too much: undo it, and wait longer before trying again
+      if (this.govCool > 0) return;
+      const cpuBound = this.state !== 'menu' && cpu > avg * 0.7;
+      if (cpuBound && (this.cpuTier || 0) < 3) { this.cpuTier = (this.cpuTier || 0) + 1; this.applyCpuTier(); this.govCool = 3; this.savePerf(); return; }   // CPU-bound: less work, not fewer pixels
+      if (cpuBound) return;   // fewer pixels cannot help a CPU-bound frame, so keep the picture sharp
+      if (!this.noMsaa && this.gl2 && QUALITY[this.settings.quality].msaa) { this.noMsaa = true; this.resize(); this.govCool = 2; }   // MSAA first: a third of the frame, and the final pass still anti-aliases
+      else if (this.dynScale > 0.5) { this.dynScale = Math.max(0.5, this.dynScale - (avg > 1 / 35 ? 0.15 : 0.08)); this.resize(); this.govCool = 2; }
       else if (this.state !== 'menu' && (this.tier || 0) < 3) { this.tier = (this.tier || 0) + 1; this.applyTier(); this.govCool = 3; }
-    } else if (avg < 1 / 63) { this.fastN = (this.fastN || 0) + 1; if (this.fastN >= 3 && this.dynScale < 1 && this.govCool === 0) { this.dynScale = Math.min(1, this.dynScale + 0.04); this.resize(); this.fastN = 0; this.govCool = 2; } }
-    else this.fastN = 0;
+      this.savePerf();
+    } else {
+      this.okT = (this.okT || 0) + win;
+      if (this.probe) { if (this.okT >= 3) { this.probe = 0; this.probeWait = 10; this.savePerf(); } return; }   // the step up held
+      if (this.dynScale >= 1 || this.govCool > 0 || this.state !== 'race') return;
+      // on a 60 Hz screen frames never come in faster than 60 fps, so headroom is invisible: after a calm spell, try a little sharper
+      if (typ < 1 / 63 ? this.okT >= 3 : this.okT >= (this.probeWait || 10)) { this.probe = this.dynScale; this.dynScale = Math.min(1, this.dynScale + 0.05); this.resize(); this.okT = 0; }
+    }
   },
+  /* start where this computer settled last time (per quality level); on a first visit, start lighter on integrated graphics */
+  initPerf() {
+    if (this.auto) return;
+    const sv = store.get('perf_' + this.settings.quality, null);
+    if (sv) { this.dynScale = clamp((+sv.s || 1) + 0.1, 0.5, 1); this.noMsaa = !!sv.m; this.tier = clamp((sv.t | 0) - 1, 0, 3); this.cpuTier = clamp((sv.c | 0) - 1, 0, 3); }   // one step better than last time, so it can never only ratchet down
+    else if (this.weakGpu()) { this.noMsaa = true; this.dynScale = 0.8; this.cpuTier = 1; }   // laptop-class chips usually come with a slower CPU too
+  },
+  weakGpu() {
+    try { const gl = this.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+      return /intel|uhd|hd graphics|iris|mali|adreno|powervr|swiftshader|llvmpipe|basic render|radeon\(tm\) graphics|radeon graphics|vega \d/i.test(name); } catch (e) { return false; }
+  },
+  savePerf() { if (!this.auto) store.set('perf_' + this.settings.quality, { s: +this.dynScale.toFixed(2), m: this.noMsaa ? 1 : 0, t: this.tier || 0, c: this.cpuTier || 0 }); },
   applyCpuTier() {   // 1: no extra detailed car, opponents switch to their far version at 25 m, no tree shadows; 2: shadows refreshed every other frame; 3: shorter tree distance, no grass
     const t = this.cpuTier || 0, W = this.world;
     if (t >= 1) { CarModel.noExtra = true; CarModel.farDist = 25; if (W) W.treeShadows = false; }
@@ -8870,6 +8928,7 @@ const Game = {
   },
   applyTier() {
     const t = this.tier || 0, W = this.world;
+    if (t >= 1) this.noMsaa = true;
     this.post.noDof = t >= 2;
     if (t >= 2 && W && W.sun.shadow.mapSize.x > 1024) { W.sun.shadow.mapSize.set(1024, 1024); if (W.sun.shadow.map) { W.sun.shadow.map.dispose(); W.sun.shadow.map = null; } }
     if (t >= 3 && W) { W.Q = Object.assign({}, W.Q, { treeDist: Math.min(W.Q.treeDist || 1400, 600) }); if (W.grass) W.grass.mesh.visible = false; }
