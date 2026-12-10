@@ -1632,7 +1632,7 @@ const CAR_SPECS = [
     cdA: 0.80, clA: 0.95, aeroBal: 0.47, drive: 'RWD', gears: [5.0, 3.2, 2.14, 1.72, 1.31, 1.0, 0.82, 0.64], finalDrive: 3.0, brakeTorque: 9000, brakeBias: 0.62, boostGain: 0.35, shiftTime: 0.12,
     engine: { cyl: 12, idle: 750, redline: 7000, limiter: 7200, shiftRPM: 6800, launchRPM: 3000, turbo: true, spool: 0.5, inertia: 0.25, curve: [[1000, 550], [1800, 850], [2500, 900], [5000, 900], [6000, 850], [6500, 800], [7200, 700]] },
     sound: { kind: 'v12' },
-    paint: { name: 'Racing Green', color: [0.006, 0.05, 0.022], metal: 0.6, rough: 0.3 }, rim: { color: [0.32, 0.32, 0.34], metal: 1.0, rough: 0.3, spokes: 10 }, caliper: [0.55, 0.02, 0.02],
+    paint: { name: 'Racing Green', color: [0.01, 0.075, 0.035], metal: 0.75, rough: 0.22 }, rim: { color: [0.13, 0.13, 0.14], metal: 1.0, rough: 0.35, spokes: 10 }, caliper: [0.5, 0.32, 0.12],
     body: { noseY: 0.62, hoodY: 0.95, fenderY: 0.98, cowlU: 0.48, roofU0: 0.56, roofU1: 0.70, deckY: 1.02, tailY: 0.98, wing: 1, sideIntake: 0, lights: 'slim', tail: 'round', exhaust: 'quad', sharp: 0.3, frontEngine: true }
   }),
   carSpec({
@@ -6954,7 +6954,7 @@ const EXT_DESIGN = {
   gale: { hm: [3, 30], tm: [3, 42, 0.02, 0.98], badge: 'GALE RS', emblem: 'star', intake: 'hex', rear: 'vents', head: 'slim', tail: 'bar', exhaust: 'centerHigh', wing: 'swan', diff: 8, lip: 0.08, canards: 2, fences: true, hood: 'louvres', roof: 'scoopFin', mirror: 'stalk', skirt: 'winglet', wheel: 'y6' },
   arc: { hm: [4, 26], tm: [3, 42, 0.02, 0.98], badge: 'ARC', emblem: 'ring', intake: 'smooth', rear: 'panel', head: 'bar', tail: 'dots', exhaust: 'none', wing: 'lip', diff: 4, lip: 0.02, canards: 0, mirror: 'camera', wheel: 'aero', paint: { roof: [0.008, 0.01, 0.012] } },
   lumiere: { hm: [5, 24], tm: [3, 44, 0.3, 0.98], badge: 'LUMIERE', emblem: 'oval', intake: 'slats', grille: 'blade', rear: 'mesh', head: 'slim', tail: 'segments', exhaust: 'quadCenter', wing: 'airbrake', wingH: 0.12, diff: 5, lip: 0.03, canards: 0, roof: 'spine', mirror: 'stalk', wheel: 'y6', paint: { lower: [0.006, 0.012, 0.045] } },
-  sovereign: { hm: [5, 28], tm: [4, 38, 0.45, 0.98], badge: 'SOVEREIGN', emblem: 'wings', intake: 'mesh', grille: 'chromeMesh', rear: 'mesh', head: 'round', tail: 'boomerang', exhaust: 'oval', wing: 'ducktail', diff: 3, lip: 0, canards: 0, side: 'gill', hood: 'vents', roof: 'antenna', mirror: 'classic', wheel: 'classic' },
+  sovereign: { hm: [5, 28], tm: [4, 38, 0.45, 0.98], badge: 'SOVEREIGN', emblem: 'wings', intake: 'slats', grille: 'gt', rear: 'mesh', head: 'eyes', tail: 'boomerang', exhaust: 'oval', wing: 'ducktail', diff: 3, lip: 0, canards: 0, roof: 'antenna', mirror: 'classic', wheel: 'ten' },
   raiden: { hm: [4, 24], tm: [3, 36, 0.02, 0.98], badge: 'RAIDEN', emblem: 'bolt', intake: 'blades', rear: 'hex', head: 'jdm', tail: 'jdmRings', exhaust: 'twinBig', wing: 'gt', diff: 6, lip: 0.07, canards: 3, hood: 'carbon', fender: 'flares', roof: 'vortex', mirror: 'stalk', skirt: 'blade', wheel: 'six' },
   halo: { hm: [4, 28], tm: [3, 44, 0.02, 0.98], badge: 'HALO', emblem: 'halo', intake: 'blades', rear: 'mesh', head: 'eyes', tail: 'stripe', exhaust: 'top', wing: 'airbrake', wingH: 0.22, diff: 7, lip: 0.06, canards: 1, side: 'fences', roof: 'snorkel', mirror: 'wing', skirt: 'winglet', wheel: 'ten', paint: { roof: [0.008, 0.008, 0.01], lower: [0.008, 0.008, 0.01] } },
   outlaw: { hm: [5, 26], tm: [4, 36, 0.4, 0.98], badge: 'OUTLAW', emblem: 'wing', intake: 'hex', rear: 'hex', head: 'muscle', tail: 'segments', exhaust: 'side', wing: 'ducktail', wicker: true, diff: 4, lip: 0.04, canards: 0, tow: true, hood: 'scoop', mirror: 'classic', skirt: 'blade', wheel: 'fiveBig', paint: { stripes: [0.7, 0.7, 0.68] } }
@@ -7154,6 +7154,13 @@ function extFront(b, d) {
   if (d.grille === 'blade') {   // Moreau "ligne lumière": one thin blade of light right across the nose
     const pts = [], y = 0.43; for (let i = 0; i <= 32; i++) { const x = lerp(-0.8, 0.8, i / 32); pts.push(EXV(x, y, Math.max(b.frontZ(x, y), b.frontZ(-x, y)) + 0.01)); }   // the nose surface, mirrored so the blade is symmetric
     b.add('Front light blade', 'light', { g: tubeGeo(pts, 0.0055, 8), mat: 'ledDRL' });
+  }
+  if (d.grille === 'gt') {   // Sovereign: a wide, low grille with fine dark bars and a hairline bright surround
+    const X = 0.42, Y0 = 0.13, Y1 = 0.3, R = 0.05, pts = [];
+    const corner = (cx, cy, a0) => { for (let i = 0; i <= 5; i++) { const a = a0 + i / 5 * Math.PI / 2; pts.push([cx + Math.cos(a) * R, cy + Math.sin(a) * R]); } };
+    corner(X - R, Y1 - R, 0); corner(-X + R, Y1 - R, Math.PI / 2); corner(-X + R, Y0 + R, Math.PI); corner(X - R, Y0 + R, 1.5 * Math.PI);
+    const sur = b.add('Grille surround', 'trim', { g: tubeGeo(pts.map(([x, y]) => EXV(x, y, b.frontZ(x, y) + 0.006)), 0.005, 8, true), mat: 'chrome' });
+    for (let k = 0; k < 5; k++) { const y = Y0 + 0.03 + k * 0.028, xs = []; for (let i = 0; i <= 10; i++) xs.push(lerp(-X + 0.02, X - 0.02, i / 10)); b.add(`Grille bar ${k + 1}`, 'grille', { g: loftX(xs, x => { const z = b.frontZ(x, y) - 0.004; return [z, y - 0.004, z + 0.005, y, z, y + 0.004, z - 0.012, y]; }), mat: 'satin' }, { parent: sur }); }
   }
   if (d.grille === 'chromeMesh') {
     const pts = []; for (let i = 0; i <= 32; i++) { const a = i / 32 * TAU, x = Math.cos(a) * 0.36, y = 0.215 + Math.sin(a) * 0.105; pts.push(EXV(x, y, b.frontZ(x, y) + 0.006)); }
@@ -7516,24 +7523,21 @@ function rearLumiere(K) {
   K.diffuser({ n: 6, depth: 0.055, fence: 0.09, bolts: 12, tunnels: true, boltMat: 'titanium' });
   K.deckLouvres('Engine glass louvre', 14, -0.32, 0.32, -1.3, -1.8, { mat: 'gloss' });
 }
-/* Sovereign "Classic GT": four oval lamps in chrome bezels, chrome diamond grille, chrome bumper bar, oval exhausts */
+/* Sovereign "Modern GT": twin slim light lines at each corner, dark diamond grille, titanium oval exhausts, no chrome brightwork */
 function rearSovereign(K) {
   const tp = K.patch('Rear fascia lamp panel', 'panel', 'paint', K.rect(-0.88, 0.88, 0.72, 0.9), 0.002, { nu: 36, nv: 6 });
-  K.both((sg, nm) => { for (const [k, y, r] of [[1, 0.852, 0.05], [2, 0.758, 0.042]]) { const x = sg * 0.72, h = K.roundLamp(`Oval lamp ${k} (${nm})`, x, y, r, { parent: tp, sx: 1.45, chips: 10, inner: false, housing: 'chrome', off: -0.012 }); K.ring(`Oval lamp ${k} chrome bezel (${nm})`, x, y, r * 1.1, 2, -0.006, { parent: h, mat: 'chrome', kind: 'trim', sx: 1.45 }); }
+  K.both((sg, nm) => { for (const [k, y] of [[1, 0.85], [2, 0.8]]) K.tube(`Tail light line ${k} (${nm})`, K.xs(sg * 0.5, sg * 0.86, 10).map(x => [x, y - 0.012 * Math.abs(x) ** 2]), 0.0075, { parent: tp, off: 0.008 });
     K.revLight(`Reverse light (${nm})`, sg * 0.5, 0.758, 0.06, 0.012, tp); });
-  K.tube('Boot chrome strip', K.line(-0.46, 0.46, 0.83, 24), 0.004, { kind: 'trim', mat: 'chrome', parent: tp, off: 0.006 }); K.badge(0.848, 0.022);
-  K.disc('Boot emblem', 'badge', 'gold', 0, 0.795, 0.022, 0.006, { parent: tp, t: 0.004 }); K.box('Boot handle', 'trim', 'chrome', K.S(0, 0.765, 0.01), [0.14, 0.012, 0.014], { parent: tp });
+  K.badge(0.848, 0.022);
+  K.disc('Boot emblem', 'badge', 'gold', 0, 0.795, 0.022, 0.006, { parent: tp, t: 0.004 });
   const gF = K.rect(-0.6, 0.6, 0.45, 0.66, 0.04), gr = K.patch('Rear fascia grille', 'grille', 'gloss', gF, 0.004, { nu: 24, nv: 6 });
-  K.cells('Diamond mesh cell', gr, -0.57, 0.57, 0.465, 0.645, 22, 6, 'diamond', { off: 0.007, mat: 'chrome' });
-  K.tube('Grille chrome surround', K.border(gF, 16), 0.005, { kind: 'trim', mat: 'chrome', parent: gr, off: 0.007 });
-  const bb = K.add('Rear fascia chrome bumper bar', 'trim', { g: tubeGeo(K.xs(-0.84, 0.84, 30).map(x => K.S(x, 0.4, 0.022)), 0.012, 10), mat: 'chrome' }, { parent: gr });
+  K.cells('Diamond mesh cell', gr, -0.57, 0.57, 0.465, 0.645, 22, 6, 'diamond', { off: 0.007, mat: 'titanium' });
   K.box('Rear fog lamp', 'light', 'ledRed', K.S(0, 0.33, 0.01), [0.08, 0.02, 0.004], { parent: gr });
-  K.both((sg, nm) => { K.box(`Bumperette (${nm})`, 'trim', 'rubber', K.S(sg * 0.32, 0.4, 0.035), [0.05, 0.05, 0.03], { parent: bb });
-    for (let k = 0; k < 3; k++) K.bolt(`Bumper mount ${k + 1} (${nm})`, bb, K.S(sg * (0.12 + k * 0.3), 0.425, 0.012), K.OUT, 0.005, 'chrome');
-    const cx = sg * 0.6, cy = 0.33; K.bezel(cx, cy, 0.19, 0.1, 'oval', [[cx, cy, 0.041, 1.65]], `Oval exhaust bezel (${nm})`, 'chrome', gr); K.tip(`Oval exhaust (${nm})`, cx, cy, 0.037, { sx: 1.65 });
+  K.both((sg, nm) => {
+    const cx = sg * 0.6, cy = 0.33; K.bezel(cx, cy, 0.19, 0.1, 'oval', [[cx, cy, 0.041, 1.65]], `Oval exhaust bezel (${nm})`, 'titanium', gr); K.tip(`Oval exhaust (${nm})`, cx, cy, 0.037, { sx: 1.65 });
     K.reflector(`Rear reflector (${nm})`, sg * 0.84, 0.5, 0.05, 0.02, gr); for (let k = 0; k < 2; k++) K.sensor(`Parking sensor ${k + 1} (${nm})`, sg * (0.2 + k * 0.2), 0.36, gr);
-    K.deckLouvres(`Rear deck gill (${nm})`, 6, Math.min(sg * 0.3, sg * 0.5), Math.max(sg * 0.3, sg * 0.5), -1.4, -1.7, { mat: 'chrome' }); });
-  K.diffuser({ n: 3, depth: 0.04, fence: 0.06, bolts: 6, boltMat: 'chrome', finMat: 'paint' });
+    K.deckLouvres(`Rear deck gill (${nm})`, 6, Math.min(sg * 0.3, sg * 0.5), Math.max(sg * 0.3, sg * 0.5), -1.4, -1.7, { mat: 'gloss' }); });
+  K.diffuser({ n: 3, depth: 0.04, fence: 0.06, bolts: 6, boltMat: 'titanium', finMat: 'paint' });
 }
 /* Raiden "Tuner": ring lamps in body-colour pods, carbon bumper with slats over hex mesh, riveted overfenders, burnt big tips */
 function rearRaiden(K) {
