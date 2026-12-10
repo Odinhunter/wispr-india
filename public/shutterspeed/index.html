@@ -143,6 +143,7 @@ body.cine{cursor:none}
 #tN{right:calc(20px + env(safe-area-inset-right,0px));bottom:calc(150px + env(safe-area-inset-bottom,0px));width:66px!important;height:66px!important}
 #tP{right:calc(16px + env(safe-area-inset-right,0px));top:calc(70px + env(safe-area-inset-top,0px));width:48px!important;height:48px!important}
 #tC{right:calc(72px + env(safe-area-inset-right,0px));top:calc(70px + env(safe-area-inset-top,0px));width:48px!important;height:48px!important;font-size:13px!important}
+#tV{right:calc(128px + env(safe-area-inset-right,0px));top:calc(70px + env(safe-area-inset-top,0px));width:48px!important;height:48px!important;font-size:13px!important}
 .touch-ui #hMap{display:none}
 .touch-ui .h-br{bottom:auto;top:calc(130px + env(safe-area-inset-top,0px));width:170px}
 .touch-ui #hSpd{font-size:52px}.touch-ui #hGear{height:38px;min-width:34px;font-size:26px}
@@ -249,7 +250,7 @@ body.cine{cursor:none}
     <button id="watchBtn" class="ghost" type="button">Watch a broadcast race</button>
     <details class="keys"><summary>Controls</summary><table>
       <tr><td>Throttle</td><td>W or Up</td></tr><tr><td>Brake and reverse</td><td>S or Down</td></tr><tr><td>Steer</td><td>A and D, or Left and Right</td></tr>
-      <tr><td>Boost</td><td>Shift</td></tr><tr><td>Handbrake</td><td>Space</td></tr><tr><td>Change camera</td><td>C</td></tr><tr><td>Hide the HUD (cinematic)</td><td>H</td></tr>
+      <tr><td>Boost</td><td>Shift</td></tr><tr><td>Handbrake</td><td>Space</td></tr><tr><td>Change camera</td><td>C</td></tr><tr><td>Look back</td><td>B (hold)</td></tr><tr><td>Hide the HUD (cinematic)</td><td>H</td></tr>
       <tr><td>Reset car</td><td>R</td></tr><tr><td>Pause</td><td>Esc</td></tr><tr><td>Sound on or off</td><td>M</td></tr><tr><td>Manual gears</td><td>Q and E</td></tr><tr><td>Gamepad</td><td>RT, LT, stick, A boost, Y camera</td></tr>
     </table></details>
   </aside>
@@ -258,7 +259,7 @@ body.cine{cursor:none}
   <div class="i-card"><span id="iKick" class="i-k"></span><span id="iTitle" class="i-t"></span><span id="iSub" class="i-s"></span></div><div class="i-skip">Press any key or tap to skip</div></div>
 <div id="pause" class="screen hidden"><div class="center-panel" role="dialog" aria-labelledby="pT"><h2 id="pT">Paused</h2><button id="pResume" class="primary" type="button">Resume</button><button id="pSound" class="ghost" type="button" aria-pressed="true">Sound: on</button><button id="pRestart" class="ghost" type="button">Restart race</button><button id="pCam" class="ghost" type="button">Change camera</button><button id="pMenu" class="ghost" type="button">Back to the garage</button></div></div>
 <div id="results" class="screen hidden"><div class="center-panel wide" role="dialog" aria-labelledby="rT"><h2 id="rT">Results</h2><div class="tbl"><table id="resTable"></table></div><div class="row"><button id="rAgain" class="primary" type="button">Race again</button><button id="rMenu" class="ghost" type="button">Back to the garage</button></div></div></div>
-<div id="touch" class="hidden"><button id="tL" type="button" aria-label="Steer left">&#8249;</button><button id="tR" type="button" aria-label="Steer right">&#8250;</button><button id="tB" type="button" aria-label="Brake">Brake</button><button id="tG" type="button" aria-label="Throttle">Gas</button><button id="tN" type="button" aria-label="Boost">Boost</button><button id="tP" type="button" aria-label="Pause">II</button><button id="tC" type="button" aria-label="Change camera">Cam</button></div>
+<div id="touch" class="hidden"><button id="tL" type="button" aria-label="Steer left">&#8249;</button><button id="tR" type="button" aria-label="Steer right">&#8250;</button><button id="tB" type="button" aria-label="Brake">Brake</button><button id="tG" type="button" aria-label="Throttle">Gas</button><button id="tN" type="button" aria-label="Boost">Boost</button><button id="tP" type="button" aria-label="Pause">II</button><button id="tC" type="button" aria-label="Change camera">Cam</button><button id="tV" type="button" aria-label="Look back (hold)">Back</button></div>
 <div id="err" class="hidden" role="alert"></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script>if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch-ui');</script>
@@ -8707,10 +8708,10 @@ const Game = {
     $('pCam').addEventListener('click', () => this.cycleCam());
     $('pMenu').addEventListener('click', () => { this.togglePause(false); this.toMenu(); });
     $('rAgain').addEventListener('click', () => this.startRace(this.spectate)); $('rMenu').addEventListener('click', () => this.toMenu());
-    const T = this.touch = { steer: 0, thr: 0, brk: 0, boost: false };
+    const T = this.touch = { steer: 0, thr: 0, brk: 0, boost: false, back: false };
     const hold = (id, on, off) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) { /* capture unsupported */ } on(); }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, off); };
     hold('tL', () => { T.steer = -1; }, () => { if (T.steer < 0) T.steer = 0; }); hold('tR', () => { T.steer = 1; }, () => { if (T.steer > 0) T.steer = 0; });
-    hold('tG', () => { T.thr = 1; }, () => { T.thr = 0; }); hold('tB', () => { T.brk = 1; }, () => { T.brk = 0; }); hold('tN', () => { T.boost = true; }, () => { T.boost = false; });
+    hold('tG', () => { T.thr = 1; }, () => { T.thr = 0; }); hold('tB', () => { T.brk = 1; }, () => { T.brk = 0; }); hold('tN', () => { T.boost = true; }, () => { T.boost = false; }); hold('tV', () => { T.back = true; }, () => { T.back = false; });
     $('tP').addEventListener('click', () => this.togglePause()); $('tC').addEventListener('click', () => this.cycleCam());
   },
 
@@ -8743,6 +8744,7 @@ const Game = {
     const b = i => (p.buttons[i] ? p.buttons[i].value : 0), edge = i => { const now = b(i) > 0.5, was = this.padPrev[i]; this.padPrev[i] = now; return now && !was; };
     if (edge(3)) this.cycleCam(); if (edge(9)) this.togglePause();
     if (!this.settings.autoBox && this.player) { if (edge(5)) this.player.v.shiftTo(this.player.v.gear + 1); if (edge(4)) this.player.v.shiftTo(this.player.v.gear - 1); }
+    this.padBack = b(2) > 0.5;   // X / Square: hold to look back
     const ax = p.axes[0] || 0;
     return { steer: Math.sign(ax) * Math.pow(Math.max(0, Math.abs(ax) - 0.06) / 0.94, 1.6), thr: b(7), brk: b(6), boost: b(0) > 0.5, hb: b(1) > 0.5 };
   },
@@ -8889,7 +8891,14 @@ const Game = {
     let mode = this.state === 'menu' ? 'show' : this.camMode; if (mode === 'director') mode = this.dir ? this.dir.shot : 'tv';
     if (mode !== this.lastMode) { snap = true; this.lastMode = mode; this.post.reset = true; }
     let fov = 55; const P = this.post.p; P.dof = 0; P.mb = 1;
-    if (mode === 'chase' || mode === 'near') {
+    // look back while B (or the Back button, or X / Square) is held: the camera sits ahead of your car and looks behind it
+    const back = this.state !== 'menu' && c === this.player && !this.spectate && !!(this.keys.KeyB || (this.touch && this.touch.back) || this.padBack);
+    if (back !== !!this.lookingBack) { this.lookingBack = back; snap = true; this.post.reset = true; }
+    if (back) {
+      const tgt = this.t3.copy(pos).addScaledVector(fh, 5.6); tgt.y = Math.max(pos.y + 1.95, this.track.heightAt(tgt.x, tgt.z, v.hint) + 0.8);
+      cam.position.copy(tgt); cam.up.set(0, 1, 0); this.camLook.copy(pos).addScaledVector(fh, -14); this.camLook.y = pos.y + 0.35; cam.lookAt(this.camLook);
+      fov = 62; P.mb = 0.4;
+    } else if (mode === 'chase' || mode === 'near') {
       const near = mode === 'near', dist = (near ? 5.0 : 6.4) + v.speed * 0.012, hgt = near ? 1.35 : 1.75, hd = Math.atan2(fh.x, fh.z);
       if (snap || this.chaseH === undefined) this.chaseH = hd;
       let dh = hd - this.chaseH; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); this.chaseH += dh * Math.min(1, dt * 7);
