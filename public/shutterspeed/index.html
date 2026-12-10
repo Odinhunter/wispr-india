@@ -183,7 +183,8 @@ body.cine{cursor:none}
 @media (max-width:760px){.g-logo{font-size:21px}.g-bay-n{font-size:30px}.g-dots{display:none}.g-arrow{width:46px;height:46px;margin-top:-23px;font-size:30px;top:36%}.g-card{left:12px;right:12px;width:auto;bottom:calc(82px + env(safe-area-inset-bottom,0px));padding:12px 14px}#menu #carModel{font-size:34px}#menu #carDesc,.g-hint{display:none}.g-go{left:12px;right:12px;justify-content:center;bottom:calc(14px + env(safe-area-inset-bottom,0px))}}
 @media (max-height:560px){#menu #carDesc,#menu #carStats{display:none}.g-bars{gap:4px;margin-bottom:0}#menu #carModel{font-size:32px}}
 .intro{position:fixed;inset:0;z-index:6;pointer-events:none;color:#fff;font-family:"Saira Condensed","Arial Narrow",sans-serif}
-.i-bar{position:absolute;left:0;right:0;height:8vh;background:#000}.i-top{top:0}.i-bot{bottom:0}
+.i-bar{position:absolute;left:0;right:0;height:8vh;background:#000;transition:transform .6s cubic-bezier(.4,0,.2,1)}.i-top{top:0;transform-origin:top}.i-bot{bottom:0;transform-origin:bottom}
+.intro.closing .i-bar{transform:scaleY(0)}.intro.closing .i-skip,.intro.closing .i-card{opacity:0}
 .i-card{position:absolute;left:max(6vw,24px);bottom:calc(14vh + env(safe-area-inset-bottom,0px));opacity:0;transform:translateY(16px);transition:opacity .7s,transform .7s}
 .intro.show .i-card{opacity:1;transform:none}
 .i-k{display:inline-block;padding:5px 12px;background:#f2b705;color:#121212;font-weight:700;font-size:14px;letter-spacing:.32em;text-transform:uppercase}
@@ -360,7 +361,7 @@ const TRACK_DEFS = [
     blurb: 'A purpose-built grand prix ring in rolling green hills. Wide and fast, with two long straights, flowing sweepers and huge run-off.',
     width: 16, runoff: 18, wallOutsideExtra: 16, maxBank: 0.0,
     corners: [[650, 0, 150], [680, 480, 110], [300, 700, 60], [-450, 600, 120], [-700, 250, 110], [-600, 0, 120]],
-    start: -0.05,
+    start: -0.05, pit: { side: -1 },   // pit lane, wall and garages on the left of the main straight
     elev: [[0, 12], [0.15, 10], [0.3, 15], [0.45, 21], [0.6, 22], [0.75, 16], [0.9, 12]],
     env: 'ring'
   },
@@ -547,6 +548,7 @@ class Track {
       this.wallR[i] = hw + def.runoff + (outR ? extra : extra * 0.25);
       this.wallL[i] = hw + def.runoff + (outR ? extra * 0.25 : extra);
     }
+    if (def.pit) this.planPit(def.pit);
     // smooth walls so barriers flow
     for (const W of [this.wallL, this.wallR]) {
       const c = Float32Array.from(W);
@@ -661,6 +663,33 @@ class Track {
     return out && cI > 0.3 && e < 12 ? SURF.GRAVEL : SURF.GRASS;
   }
 
+  /* Pit lane on the straight before the line. Distances b are metres before the start line, d metres out on the pit side.
+     A pit wall replaces the run-off along the lane, and the ground behind it is levelled for the lane, its exit and entry and
+     a row of eight garages. Nothing is built unless the straight is long enough. */
+  planPit(P) {
+    const L = this.length, N = this.N, ds = this.ds, side = P.side || -1, hw = this.def.width / 2, W = side < 0 ? this.wallL : this.wallR;
+    const idx = b => ((Math.round((L - b) / ds) % N) + N) % N;
+    let straight = 0; while (straight < L * 0.45 && Math.abs(this.curv[idx(straight)]) < 0.0012) straight += ds;
+    const pit = { side, straight, hw, dWall: hw + 5.5, d0: hw + 6.1, d1: hw + 19.1, dLane: hw + 9.6, dWork: hw + 13.1, dBox: hw + 16.1, dFront: hw + 19.5, depth: 13, gW: 12.5, n: 8,
+      bMerge: 100, bExit: 165, bGar0: 175, bLane1: 340, bEntryTrack: 410 };
+    pit.garB = Array.from({ length: pit.n }, (_, j) => pit.bGar0 + pit.gW / 2 + pit.gW * j);
+    if (straight < pit.bEntryTrack + 30) { this.pit = null; return; }
+    const w0 = pit.bExit + 8, w1 = pit.bLane1 + 20;
+    for (let i = 0; i < N; i++) { const b = ((L - i * ds) % L + L) % L; if (b < w0 - 12 || b > w1 + 12) continue; const f = Math.min(smoothstep(w0 - 12, w0, b), 1 - smoothstep(w1, w1 + 12, b)); W[i] = lerp(W[i], pit.dWall, f); }
+    this.pit = pit;
+  }
+  padPit(hgt) {
+    const P = this.pit, L = this.length, C = this.tC, W = this.tW, H = this.tH, side = P.side, p = {}, mask = this.pitMask = new Uint8Array(W * H);   // pitMask: no grass on the complex
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let b = 60; b <= 490; b += 10) for (const d of [0, 115]) { this.pointAt(L - b, d * side, p); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    const gx0 = Math.max(0, Math.floor((x0 - this.tx0) / C)), gx1 = Math.min(W - 1, Math.ceil((x1 - this.tx0) / C)), gz0 = Math.max(0, Math.floor((z0 - this.tz0) / C)), gz1 = Math.min(H - 1, Math.ceil((z1 - this.tz0) / C));
+    for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
+      const x = this.tx0 + gx * C, z = this.tz0 + gz * C, r = this.project(x, z, undefined, this._res); if (r.far) continue;
+      const b = ((L - r.s) % L + L) % L, ad = r.d * side; if (ad < 7) continue;   // never touch the road
+      const f = smoothstep(70, 100, b) * (1 - smoothstep(440, 480, b)) * smoothstep(7, 10, ad) * (1 - smoothstep(80, 100, ad)); if (f <= 0) continue;
+      const k = gz * W + gx; hgt[k] = lerp(hgt[k], this.lerpArr(this.py, r.i, r.t) - 0.03, f); if (f > 0.3) mask[k] = 1;
+    }
+  }
   stripHalf(i, d) { return this.hw[i] + (d > 0 ? this.curbR[i] : this.curbL[i]) + 1.0; }
 
   /* Height of the drivable surface at (x,z): analytic road, verge blend, then terrain grid */
@@ -743,6 +772,7 @@ class Track {
         hgt[gz * W + gx] = h;
       }
     }
+    if (this.pit) this.padPit(hgt);   // level ground for the pit complex
     this.theight = hgt;
   }
 
@@ -2468,6 +2498,7 @@ class World {
     this.road = buildRoad(tr); this.group.add(this.road);
     this.barriers = buildBarriers(tr); this.group.add(this.barriers);
     this.props = buildProps(tr); this.group.add(this.props);
+    if (tr.pit) { this.pits = buildPitComplex(tr); this.group.add(this.pits); }
     this.trackside = buildTrackside(tr, env, this.group);   // TecPro on corner exits, marshal posts
     if (this.coastPlan) { this.coast = buildCoastScenery(tr, this.coastPlan); this.group.add(this.coast); }
     await tick();
@@ -2571,6 +2602,7 @@ function buildBanners(tr, group) {
 /* main grandstand with a painted crowd */
 function buildGrandstand(tr, side, group, sMid) {
   const L = tr.length, sA = sMid !== undefined ? sMid - 72 : L - 170, sB = sMid !== undefined ? sMid + 72 : L - 25, im = Math.floor((sA + sB) / 2 / tr.ds) % tr.N, len = sB - sA;
+  if (tr.pit && side === tr.pit.side) { const bA = ((L - sB) % L + L) % L, bB = ((L - sA) % L + L) % L; if (Math.max(bA, Math.min(bB, 490)) >= 55 && Math.min(bA, bB) <= 490) return; }   // never inside the pit complex
   const Wl = side > 0 ? tr.wallR[im] : tr.wallL[im], base = trackPoint(tr, im, (Wl + 9) * side);
   const crowd = canvasTex(512, 256, (g, w, h) => {
     const rnd = mulberry32(9); g.fillStyle = '#3a3c40'; g.fillRect(0, 0, w, h);
@@ -2698,6 +2730,7 @@ class GrassField {
       const k = iz * W + ix, h = hgt[k], sl = Math.hypot(hgt[k + 1] - hgt[k - 1], hgt[k + W] - hgt[k - W]) / (2 * C);
       let d = 1 - smoothstep(0.32, 0.55, sl);
       if ((eg ? eg[k] : 999) < eMin || (gg && gg[k])) d = 0;
+      if (tr.pitMask && tr.pitMask[k]) d = 0;
       if (env === 'coast' && h < 4.2) d = 0;
       if (env === 'alpine' && h > 300) d *= 0.3;
       if (env === 'canyon') d *= 0.3;
@@ -2901,6 +2934,7 @@ function buildCoastScenery(tr, plan) {
   const rg = roof.clone(); rg.setAttribute('iBld', new THREE.InstancedBufferAttribute(rAttr, 4));
   if (!plan.ring) group.userData.village = buildVillage(tr, plan, group);   // real architecture (07e-village.js)
   /* pit building with glass control tower and floodlights along the straight */
+  if (plan.ring && tr.pit) { group.userData.buildings = 0; group.userData.parked = 0; return group; }   // the pit complex replaces the old pit building (07h-pits.js)
   const P = plan.pit, pAttr = new Float32Array([0.95, 1.5, 2, 0.3, 0.95, 1.5, 0, 0.6]);
   const pg = box.clone(); pg.setAttribute('iBld', new THREE.InstancedBufferAttribute(pAttr, 4));
   const pr = Math.atan2(P.yaw ? Math.sin(P.yaw) : 0, 1) * 0 + P.yaw + Math.PI / 2;
@@ -2977,6 +3011,7 @@ function planRing(tr) {
   const L = tr.length, sA = L - 225, sB = L - 60, im = Math.floor((sA + sB) / 2 / tr.ds) % tr.N, Wl = tr.wallL[im];
   const pc = trackPoint(tr, im, -(Wl + 13)), pit = { x: pc.x, z: pc.z, y: pc.y, len: sB - sA, depth: 15, yaw: Math.atan2(tr.tx[im], tr.tz[im]), im };
   for (let k = -0.6; k <= 0.6; k += 0.05) mark(pit.x + tr.tx[im] * k * pit.len, pit.z + tr.tz[im] * k * pit.len, 22);
+  if (tr.pit) { const q = {}; for (let b = 70; b <= 480; b += 8) for (let d = 6; d <= 92; d += 8) { tr.pointAt(L - b, d * tr.pit.side, q); mark(q.x, q.z, 9); } }   // keep the pit complex clear of trees
   tr.coastItems = [];
   return { ring: true, items: [], pit, park: [], harbX: 0, harbZ: 0, clusters: [], exclude: (x, z) => grid.has(Math.floor(x / C) * 100003 + Math.floor(z / C)) };
 }
@@ -3657,6 +3692,71 @@ const SOLID_TREES = {
   larch: () => SOLID_TREE_CACHE.larch || (SOLID_TREE_CACHE.larch = [solidConiferGeo({ tiers: 2, seg: 5, under: 0, rmax: 0.25, droop: 0.35, seed: 29, dark: [0.06, 0.09, 0.025], light: [0.13, 0.17, 0.05], tip: [0.19, 0.22, 0.07] }), null]),
   beech: () => SOLID_TREE_CACHE.beech || (SOLID_TREE_CACHE.beech = [solidClumpGeo({ n: 6, r0: 0.17, r1: 0.27, y0: 0.5, y1: 0.86, seed: 91, c: [0.05, 0.1, 0.03] }), trunkGeo(0.035, 0.02, 0.62, 0.04)])
 };
+
+/* ---------- pit complex ----------
+   Pit lane, exit and entry lanes, painted lines and pit boxes, and a row of eight team garages with a hospitality floor and
+   a race control tower, laid out from track.pit (03-track.js). b is metres before the start line, d metres out on the pit side. */
+function buildPitComplex(tr) {
+  const P = tr.pit, L = tr.length, side = P.side, g = new THREE.Group(); g.name = 'pits'; const q = {}, lists = {}, put = (k, geo) => (lists[k] || (lists[k] = [])).push(geo);
+  const q2 = {}, at = (b, d, y = 0) => { tr.pointAt(L - b, d * side, q); tr.pointAt(L - b, 0, q2); return [q.x, q2.y + y, q.z]; };   // heights from the centre line, like the levelled ground
+  const ribbon = (k, bA, bB, dA, dB, y = 0.03, step = 2) => { const V = [], I = []; let n = 0;
+    for (let b = bA; ; b = Math.min(bB, b + step)) { V.push(...at(b, typeof dA === 'function' ? dA(b) : dA, y), ...at(b, typeof dB === 'function' ? dB(b) : dB, y)); if (n) { const o = (n - 1) * 2; I.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); } n++; if (b >= bB) break; }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); geo.setIndex(I); geo.computeVertexNormals(); put(k, geo); };
+  const line = (bA, bB, d, w = 0.18, k = 'white') => ribbon(k, bA, bB, typeof d === 'function' ? b => d(b) - w / 2 : d - w / 2, typeof d === 'function' ? b => d(b) + w / 2 : d + w / 2, 0.045, 1.5);
+  // lanes: the exit swings out of the fast lane and onto the track behind the grid, the entry leaves the track and swings in
+  const edge = P.hw + 0.6, exitC = b => lerp(P.hw + 3.6, P.dLane, smoothstep(P.bMerge, P.bExit, b)), entryC = b => lerp(P.hw + 3.6, P.dLane, 1 - smoothstep(P.bLane1, P.bEntryTrack, b));
+  const clip = (cf, b0, b1, dir) => { let b = dir > 0 ? b0 : b1; while (cf(b) - 3.3 < edge && (dir > 0 ? b < b1 : b > b0)) b += dir * 0.5; return b; };
+  const ex0 = clip(exitC, P.bMerge, P.bExit, 1), en1 = clip(entryC, P.bLane1, P.bEntryTrack, -1);
+  ribbon('lane', P.bExit, P.bLane1, P.d0, P.d1); ribbon('lane', ex0, P.bExit + 1, b => exitC(b) - 3.3, b => exitC(b) + 3.3); ribbon('lane', P.bLane1 - 1, en1, b => entryC(b) - 3.3, b => entryC(b) + 3.3);
+  ribbon('lane', P.bGar0 - 30, P.bGar0 + P.n * P.gW + 30, P.dFront + P.depth, P.dFront + P.depth + 24);   // paddock road
+  ribbon('apron', P.bGar0 - 2, P.bGar0 + P.n * P.gW + 2, P.d1 - 0.05, P.dFront + 0.3, 0.035);   // concrete apron in front of the garages
+  line(P.bExit, P.bLane1, P.d0 + 0.25); line(P.bExit, P.bLane1, P.d1 - 0.2); line(P.bExit, P.bLane1, P.dWork, 0.14);
+  line(ex0, P.bExit, b => exitC(b) - 3.15); line(ex0, P.bExit, b => exitC(b) + 3.15); line(P.bLane1, en1, b => entryC(b) - 3.15); line(P.bLane1, en1, b => entryC(b) + 3.15);
+  line(P.bMerge - 20, ex0 + 2, b => P.hw + 0.35 + 0 * b, 0.2);   // blend line where the exit joins the track
+  for (const bj of P.garB) { const a = bj - 3.6, b2 = bj + 3.6; line(a, b2, P.dWork + 0.5, 0.12, 'yellow'); line(a, b2, P.d1 - 0.6, 0.12, 'yellow'); ribbon('yellow', a - 0.06, a + 0.06, P.dWork + 0.5, P.d1 - 0.6, 0.045, 0.12); ribbon('yellow', b2 - 0.06, b2 + 0.06, P.dWork + 0.5, P.d1 - 0.6, 0.045, 0.12); }
+  for (let b = P.bExit + 4; b < P.bLane1 - 4; b += 6) line(b, b + 3, P.dLane, 0.12);   // dashed fast-lane centre
+  // garage row in a local frame: x along the direction of travel, z towards the pit lane, y up
+  const bc = P.bGar0 + P.n * P.gW / 2, dc = P.dFront + P.depth / 2, o = at(bc, dc), f = at(bc - 1, dc), t = at(bc, dc - 1);
+  const X = new THREE.Vector3(f[0] - o[0], 0, f[2] - o[2]).normalize(), Z = new THREE.Vector3(t[0] - o[0], 0, t[2] - o[2]).normalize(), Y = new THREE.Vector3().crossVectors(Z, X);
+  const row = new THREE.Group(); row.position.set(o[0], o[1], o[2]); row.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z)); g.add(row);
+  const rl = {}, rput = (k, geo) => (rl[k] || (rl[k] = [])).push(geo), bx = (k, w, h, dd, x, y, z) => { const geo = new THREE.BoxGeometry(w, h, dd); geo.translate(x, y, z); rput(k, geo); };
+  const Wd = P.n * P.gW, D = P.depth, H = 4.8, hz = D / 2;
+  bx('floor', Wd, 0.1, D, 0, 0.05, 0); bx('wall', Wd + 0.6, H, 0.4, 0, H / 2, -hz - 0.2);
+  for (let k = 0; k <= P.n; k++) bx('wall', 0.35, H, D, -Wd / 2 + k * P.gW, H / 2, 0);
+  bx('dark', Wd + 1, 0.55, D + 1.4, 0, H + 0.27, 0.3); bx('dark', Wd + 1, 0.9, 0.45, 0, H - 0.25, hz + 0.25);
+  bx('wall', Wd + 1, 3.6, D - 1, 0, H + 2.35, -0.6); bx('glass', Wd - 1, 2.3, 0.12, 0, H + 2.35, hz - 1.05); bx('dark', Wd + 2, 0.45, D + 2, 0, H + 4.4, 0);
+  for (let k = 0; k < 7; k++) bx('dark', 0.25, 0.25, 4.2, -Wd / 2 + 2 + k * (Wd - 4) / 6, H + 0.55, hz + 1.9);   // canopy beams over the apron
+  bx('dark', Wd + 1, 0.12, 4.4, 0, H + 0.72, hz + 2);
+  const tx = Wd / 2 + 7; bx('wall', 10, 17, 10, tx, 8.5, -1); bx('glass', 10.4, 3, 10.4, tx, 15, -1); bx('dark', 11, 0.5, 11, tx, 17.2, -1);   // race control tower at the exit end
+  for (let j = 0; j < P.n; j++) { const x = Wd / 2 - P.gW / 2 - j * P.gW;   // garage 0 sits nearest the exit
+    for (const dx of [-3.5, 0, 3.5]) bx('strip', 0.25, 0.05, D - 2, x + dx, H - 0.05, 0);
+    bx('chest', 1.3, 1.0, 0.6, x - 5.2, 0.5, -hz + 1); bx('chest', 1.3, 1.0, 0.6, x + 5.2, 0.5, -hz + 1);
+    for (let k = 0; k < 4; k++) { const tg = new THREE.CylinderGeometry(0.33, 0.33, 0.27, 20); tg.translate(x + 3.4, 0.15 + k * 0.29, -hz + 1.1); rput('rubber', tg); } }
+  const std = (c, r, m) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m || 0 }), M = {
+    lane: std(0x3a3c40, 0.86), apron: std(0x8a8c8f, 0.8), white: std(0xe9e9e4, 0.6), yellow: std(0xe0a800, 0.55),
+    floor: std(0xc3c7cc, 0.22, 0.05), wall: std(0xe7e9ec, 0.55), dark: std(0x24272c, 0.6, 0.2), glass: std(0x1b2a38, 0.08, 0.7), chest: std(0xb81d18, 0.35, 0.4), rubber: std(0x141416, 0.9), strip: new THREE.MeshBasicMaterial({ color: new THREE.Color(4.2, 4.2, 4.4) }) };
+  for (const k of ['lane', 'apron', 'white', 'yellow']) M[k].side = THREE.DoubleSide;
+  for (const k in lists) { const m = new THREE.Mesh(mergeGeos(lists[k]), M[k]); m.receiveShadow = true; m.name = 'pit_' + k; g.add(m); }
+  for (const k in rl) { const m = new THREE.Mesh(mergeGeos(rl[k]), M[k]); m.castShadow = k !== 'strip' && k !== 'floor'; m.receiveShadow = true; m.name = 'pit_' + k; row.add(m); }
+  // team branding: back wall and header sign for each garage, repainted for each race's grid (setPitBranding)
+  const brand = []; for (let j = 0; j < P.n; j++) { const x = Wd / 2 - P.gW / 2 - j * P.gW, mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const tx2 = new THREE.CanvasTexture(c); tx2.encoding = THREE.sRGBEncoding; return { c, tx: tx2 }; };
+    const back = mk(1024, 256), head = mk(1024, 96), mb = new THREE.Mesh(new THREE.PlaneGeometry(P.gW - 1.2, 3.2), new THREE.MeshBasicMaterial({ map: back.tx, color: new THREE.Color(1.15, 1.15, 1.15) })), mh = new THREE.Mesh(new THREE.PlaneGeometry(P.gW - 0.8, 0.8), new THREE.MeshBasicMaterial({ map: head.tx, color: new THREE.Color(1.2, 1.2, 1.2) }));
+    mb.position.set(x, 2.4, -hz + 0.02); mh.position.set(x, H - 0.25, hz + 0.49); row.add(mb, mh); brand.push({ back, head, x }); }
+  const sign = document.createElement('canvas'); sign.width = 2048; sign.height = 160; { const c = sign.getContext('2d'); c.fillStyle = '#101216'; c.fillRect(0, 0, 2048, 160); c.fillStyle = '#ffffff'; c.font = '700 110px "Saira Condensed","Arial Narrow",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('S H U T T E R S P E E D', 1024, 84); }
+  const st = new THREE.CanvasTexture(sign); st.encoding = THREE.sRGBEncoding; const sm = new THREE.Mesh(new THREE.PlaneGeometry(Wd * 0.5, Wd * 0.5 * 160 / 2048), new THREE.MeshBasicMaterial({ map: st })); sm.position.set(0, H + 2.4, hz - 0.98); row.add(sm);
+  g.userData = { row, brand, frame: { o, X, Y, Z, Wd, D, H } };
+  setPitBranding(g, CAR_SPECS.map(s => s));
+  return g;
+}
+/* paint each garage for the car that starts from it: garage 0 (nearest the exit) holds the pole sitter */
+function setPitBranding(pits, specs) {
+  const B = pits && pits.userData.brand; if (!B) return;
+  B.forEach((b, j) => { const sp = specs[j]; if (!sp) return; const hx = garHex(sp);
+    { const c = b.back.c.getContext('2d'), w = 1024, h = 256, gr = c.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, hx); gr.addColorStop(0.5, '#15181c'); gr.addColorStop(1, '#0d0f12'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#fff'; c.font = '600 40px "Saira Condensed","Arial Narrow",sans-serif'; c.fillText(sp.make.toUpperCase().split('').join(' '), 300, 104); c.font = '700 96px "Saira Condensed","Arial Narrow",sans-serif'; c.fillText(sp.model.toUpperCase(), 294, 196);
+      c.fillStyle = 'rgba(255,255,255,.1)'; c.font = '700 220px "Saira Condensed",sans-serif'; c.textAlign = 'right'; c.fillText(String(j + 1), w - 30, h - 24); c.textAlign = 'left'; b.back.tx.needsUpdate = true; }
+    { const c = b.head.c.getContext('2d'), w = 1024, h = 96; c.fillStyle = '#0b0c0f'; c.fillRect(0, 0, w, h); c.fillStyle = hx; c.fillRect(0, h - 10, w, 10); c.fillStyle = '#fff'; c.font = '700 56px "Saira Condensed","Arial Narrow",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(sp.make.toUpperCase(), w / 2, h / 2 - 3); b.head.tx.needsUpdate = true; } });
+}
 
 /* ==== MODULE: carvis ==== */
 function mergeGeos(list) {
@@ -8227,69 +8327,106 @@ class Garage {
     CarModel.focus = this.cars[this.focus].model; CarModel.extraDetail = null;
   }
 }
-/* glowing racing line ribbon: green on the straights, red where the line tightens, with pulses flowing round */
-function raceLineMesh(tr) {
-  const L = tr.length, step = 3, n = Math.ceil(L / step), V = (n + 1) * 2, P = new Float32Array(V * 3), LAT = new Float32Array(V * 3), SD = new Float32Array(V), SA = new Float32Array(V), CO = new Float32Array(V * 3), idx = [], p = {};
-  for (let i = 0; i <= n; i++) {
-    const s = (i % n) * step, k = ((Math.round(s / tr.ds) % tr.N) + tr.N) % tr.N, off = tr.rl ? tr.rl[k] : 0, cv = tr.rlCurv ? Math.abs(tr.rlCurv[k]) : 0, f = smoothstep(0.004, 0.022, cv); tr.pointAt(s, off, p);
-    for (let j = 0; j < 2; j++) { const o = i * 2 + j; P.set([p.x, p.y + 0.3, p.z], o * 3); LAT.set([p.hz, 0, -p.hx], o * 3); SD[o] = j ? 1 : -1; SA[o] = i * step; CO.set([lerp(0.2, 1.0, f), lerp(1.0, 0.18, f), lerp(0.4, 0.1, f)], o * 3); }
-    if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('lat', new THREE.BufferAttribute(LAT, 3)); g.setAttribute('side', new THREE.BufferAttribute(SD, 1)); g.setAttribute('sAlong', new THREE.BufferAttribute(SA, 1)); g.setAttribute('col', new THREE.BufferAttribute(CO, 3)); g.setIndex(idx);
-  const m = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uA: { value: 0 }, uW: { value: 6 } }, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,   // seen from above the strip faces away, so draw both sides
-    vertexShader: 'attribute vec3 lat; attribute float side; attribute float sAlong; attribute vec3 col; uniform float uW; varying float vS; varying float vSide; varying vec3 vC; void main() { vS = sAlong; vSide = side; vC = col; vec3 q = position + lat * side * uW * 0.5; gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0); }',
-    fragmentShader: 'uniform float uT; uniform float uA; varying float vS; varying float vSide; varying vec3 vC; void main() { float f = fract(vS / 80.0 - uT * 1.2); float pulse = smoothstep(0.0, 0.06, f) * (1.0 - smoothstep(0.06, 0.45, f)); float core = 1.0 - smoothstep(0.3, 1.0, abs(vSide)); float a = uA * (0.3 + 0.7 * pulse) * (0.3 + 0.7 * core); gl_FragColor = vec4(vC * (0.7 + 1.8 * pulse), a); }' });
-  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 9; return mesh;
-}
+/* ===================== race intro =====================
+   Filmed at ground level with the real cars. With a pit complex: your car waits in its garage and the shot pulls back into
+   the pit lane; the cars roll out in grid order, run down the pit lane, swing out of the pit exit and drive to their grid
+   slots; the last shot looks down on the grid from behind at about 45 degrees and stays there as the start lights come on.
+   Without pits the cars roll up from behind the grid. Cars follow precomputed paths with a speed profile, and every car's
+   physics state is restored exactly at the end, so the race starts from the same grid as always. */
 class RaceIntro {
   constructor(g) {
-    this.g = g; this.t = 0; this.done = false; this.T0 = 1.8; this.T1 = 8.0; this.T2 = 10.8;
-    const tr = g.track, L = tr.length, cam = g.camera, p = {}; this.v1 = new THREE.Vector3(); this.v2 = new THREE.Vector3(); this.v3 = new THREE.Vector3(); this.v4 = new THREE.Vector3(); this.carsC = new THREE.Vector3();
-    this.slots = g.cars.map((car, k) => ({ car, s1: L - (12 + 8 * k), d1: k % 2 ? 2.2 : -2.2, spin: 0 }));
-    tr.pointAt(this.slots[0].s1 - 22, 0, p); this.gridC = new THREE.Vector3(p.x, p.y, p.z); const F = this.gridF = new THREE.Vector3(p.hx, 0, p.hz).normalize(), Rt = this.Rt = new THREE.Vector3(F.z, 0, -F.x);
-    let fa = 1e9, fb = -1e9, ra = 1e9, rb = -1e9, ys = 0, n = 0;   // the circuit's extent along the main straight (screen across) and across it (screen up)
-    for (let s = 0; s < L; s += 12) { tr.pointAt(s, 0, p); const dx = p.x - this.gridC.x, dz = p.z - this.gridC.z, f = dx * F.x + dz * F.z, r = dx * Rt.x + dz * Rt.z; fa = Math.min(fa, f); fb = Math.max(fb, f); ra = Math.min(ra, r); rb = Math.max(rb, r); ys += p.y; n++; }
-    this.ctr = this.gridC.clone().addScaledVector(F, (fa + fb) / 2).addScaledVector(Rt, (ra + rb) / 2); this.ctr.y = ys / n;
-    this.H = Math.max((rb - ra) / 2, (fb - fa) / 2 / Math.max(0.5, cam.aspect)) * 1.14 / Math.tan(THREE.MathUtils.degToRad(25));
+    this.g = g; this.t = 0; this.done = false; this.shot = -1; const tr = this.tr = g.track, L = this.L = tr.length, cam = g.camera, P = this.P = tr.pit || null; this.side = P ? P.side : -1;
+    this.v1 = new THREE.Vector3(); this.v2 = new THREE.Vector3(); this.v3 = new THREE.Vector3(); this.q = {};
     const st = g.state; g.state = 'countdown'; g.updateCamera(0.016, true); this.endP = cam.position.clone(); this.endQ = cam.quaternion.clone(); this.endF = cam.fov; g.state = st;   // the real start camera
-    this.line = raceLineMesh(tr); g.scene.add(this.line);
-    const dot = RaceIntro.dot || (RaceIntro.dot = garTex(64, 64, (x, w) => { x.fillStyle = '#fff'; x.beginPath(); x.arc(w / 2, w / 2, 15, 0, TAU); x.fill(); x.lineWidth = 6; x.strokeStyle = 'rgba(255,255,255,.95)'; x.beginPath(); x.arc(w / 2, w / 2, 27, 0, TAU); x.stroke(); }));
-    this.marks = g.cars.map(car => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: new THREE.Color(car.color), sizeAttenuation: false, depthTest: false, transparent: true })); const sc = car.player ? 0.075 : 0.05; m.scale.set(sc, sc, 1); m.renderOrder = 10; g.scene.add(m); return m; });
-    for (const sl of this.slots) { sl.s0 = sl.s1 - 240; sl.prev = sl.s0; this.place(sl, sl.s0, 0); }
-    this.centroid();
+    this.cars = g.cars.map((car, k) => { const v = car.v; return { car, k, s1: L - (12 + 8 * k), d1: k % 2 ? 2.2 : -2.2, snap: { pos: Array.from(v.pos), q: Array.from(v.q), R: v.R ? Array.from(v.R) : null, vel: Array.from(v.vel), w: v.w ? Array.from(v.w) : null, gear: v.gear, brake: v.brake, wh: v.wheels.map(W => [W.steer, W.spin]) } }; });
+    this.pk = Math.max(0, g.cars.indexOf(g.player));
+    if (P && g.world.pits) setPitBranding(g.world.pits, this.cars.map(c => c.car.spec));
+    const tP = P ? 1.6 : 0.5, gap = P ? 0.3 : 0.28;   // departures are timed around yours: cars ahead are already rolling when the film opens
+    for (const c of this.cars) { this.buildPath(c); c.t0 = tP + (c.k - this.pk) * gap; }
+    const last = Math.max(...this.cars.map(c => c.t0 + c.path.T[c.path.n - 1])), pc = this.cars[this.pk];
+    if (P) { this.T1 = 2.2; this.T2 = Math.max(this.T1 + 2.0, this.timeAtB(pc, P.bExit + 25)); this.T3 = Math.max(this.T2 + 1.6, this.timeAtB(pc, P.bMerge - 4)); }
+    else { this.T1 = 0; this.T2 = 0; this.T3 = Math.max(2.6, this.timeAtB(pc, 12 + 8 * this.pk + 40)); }
+    this.T4 = Math.max(this.T3 + 2.2, last - 1.1); this.tEnd = Math.max(this.T4 + 1.6, last + 0.15);   // the crane starts as the last cars settle behind you   // the last 1.7 s crane down into your car, still inside the cutscene
+    this.farWas = CarModel.farDist; CarModel.farDist = 160;   // every car keeps its full model on camera
+    this.cb = null; for (const c of this.cars) this.apply(c, this.poseAt(c, 0), 0.016);
   }
-  rlAt(s) { const tr = this.g.track, k = ((Math.round(s / tr.ds) % tr.N) + tr.N) % tr.N; return tr.rl ? tr.rl[k] : 0; }
-  place(sl, s, f) { const tr = this.g.track, L = tr.length, ss = ((s % L) + L) % L; sl.car.v.placeAt(ss, lerp(clamp(this.rlAt(ss), -5, 5), sl.d1, f)); const W = sl.car.v.wheels; for (let k = 0; k < 4; k++) W[k].spin = sl.spin * (k < 2 ? sl.car.spec.tireR.rr / sl.car.spec.tireF.rr : 1); }
-  centroid() { const C = this.carsC.set(0, 0, 0); for (const sl of this.slots) C.x += sl.car.v.pos[0], C.y += sl.car.v.pos[1], C.z += sl.car.v.pos[2]; return C.multiplyScalar(1 / Math.max(1, this.slots.length)); }
+  at(b, d) { this.tr.pointAt(this.L - b, d * this.side, this.q); return this.q; }
+  buildPath(c) {
+    const P = this.P, pts = [], add = (b, d, cap) => pts.push([b, d, cap]), slotB = 12 + 8 * c.k, slotD = c.d1 * this.side;
+    if (P) {
+      const G = P.garB[c.k], dIn = P.dFront + 6.2, dOut = P.dWork + 2.2, Bz = (t, a, b2, c2, d2) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b2 + 3 * (1 - t) * t * t * c2 + t ** 3 * d2;
+      for (let d = dIn; d > dOut; d -= 0.5) add(G, d, 10);   // out of the garage and across the pit box
+      for (let i = 1; i <= 26; i++) { const t = i / 26; add(Bz(t, G, G, G - 4, G - 11), Bz(t, dOut, P.dLane + 1.2, P.dLane, P.dLane), 11); }   // swing onto the fast lane
+      for (let b = G - 11.5; b > P.bExit; b -= 0.5) add(b, P.dLane, 30);   // down the pit lane
+      const exitC = b => lerp(P.hw + 3.6, P.dLane, smoothstep(P.bMerge, P.bExit, b));
+      for (let b = P.bExit; b > P.bMerge; b -= 0.5) add(b, exitC(b), 26);   // pit exit
+      for (let b = P.bMerge; b > slotB; b -= 0.5) add(b, lerp(slotD, P.hw + 3.6, smoothstep(slotB + 6, P.bMerge + 6, b)), 28);   // onto the grid
+    } else {
+      const b0 = slotB + 95 + 8 * c.k; for (let b = b0; b > slotB; b -= 0.5) add(b, lerp(slotD, 0, smoothstep(slotB + 20, slotB + 60, b)), 24);
+    }
+    add(slotB, slotD, 0);
+    const n = pts.length, X = new Float32Array(n), Z = new Float32Array(n), Y = new Float32Array(n), B = new Float32Array(n), S = new Float32Array(n), V = new Float32Array(n), T = new Float32Array(n), hw = this.tr.def.width / 2;
+    for (let i = 0; i < n; i++) { const [b, d] = pts[i], q = this.at(b, d); X[i] = q.x; Z[i] = q.z; B[i] = b; Y[i] = Math.abs(d) > hw + 1.5 ? this.at(b, 0).y + 0.03 : this.tr.heightAt(X[i], Z[i]); if (i) S[i] = S[i - 1] + Math.hypot(X[i] - X[i - 1], Z[i] - Z[i - 1]); }
+    V[0] = 0; for (let i = 1; i < n; i++) V[i] = Math.min(pts[i][2] || 0.01, Math.sqrt(V[i - 1] ** 2 + 2 * 8 * (S[i] - S[i - 1])));
+    V[n - 1] = 0; for (let i = n - 2; i >= 0; i--) V[i] = Math.min(V[i], Math.sqrt(V[i + 1] ** 2 + 2 * 9 * (S[i + 1] - S[i])));
+    for (let i = 1; i < n; i++) T[i] = T[i - 1] + (S[i] - S[i - 1]) / Math.max(0.35, (V[i] + V[i - 1]) / 2);
+    c.path = { n, X, Z, Y, B, S, V, T };
+  }
+  timeAtB(c, b) { const p = c.path; for (let i = 0; i < p.n; i++) if (p.B[i] <= b) return c.t0 + p.T[i]; return c.t0 + p.T[p.n - 1]; }
+  poseAt(c, tau) {
+    const p = c.path, n = p.n; let i = 0, f = 0;
+    if (tau >= p.T[n - 1]) { i = n - 2; f = 1; } else if (tau > 0) { let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (p.T[m] <= tau) lo = m; else hi = m; } i = lo; f = (tau - p.T[i]) / Math.max(1e-6, p.T[i + 1] - p.T[i]); }
+    const j0 = Math.max(0, i - 2), j1 = Math.min(n - 1, i + 3); let hx = p.X[j1] - p.X[j0], hz = p.Z[j1] - p.Z[j0], hl = Math.hypot(hx, hz) || 1; hx /= hl; hz /= hl;
+    const a0 = Math.max(0, i - 6), a1 = Math.min(n - 1, i + 6), h0 = Math.atan2(p.X[Math.min(n - 1, a0 + 2)] - p.X[a0], p.Z[Math.min(n - 1, a0 + 2)] - p.Z[a0]), h1 = Math.atan2(p.X[a1] - p.X[Math.max(0, a1 - 2)], p.Z[a1] - p.Z[Math.max(0, a1 - 2)]);
+    let dh = h1 - h0; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); const k = dh / Math.max(0.5, p.S[a1] - p.S[a0]);
+    return { x: lerp(p.X[i], p.X[i + 1], f), y: lerp(p.Y[i], p.Y[i + 1], f), z: lerp(p.Z[i], p.Z[i + 1], f), b: lerp(p.B[i], p.B[i + 1], f), dist: lerp(p.S[i], p.S[i + 1], f), speed: lerp(p.V[i], p.V[i + 1], f), braking: p.V[Math.min(n - 1, i + 2)] < p.V[i] - 0.05, hx, hz, steer: clamp(Math.atan(c.car.spec.wheelbase * k), -0.55, 0.55) };
+  }
+  apply(c, o, dt) {
+    const v = c.car.v, sp = c.car.spec, h = Math.atan2(o.hx, o.hz) + Math.PI, cs = Math.cos(h), sn = Math.sin(h);
+    v.pos[0] = o.x; v.pos[1] = o.y + sp.cgHeight - 0.02; v.pos[2] = o.z; v.q[0] = 0; v.q[1] = Math.sin(h / 2); v.q[2] = 0; v.q[3] = Math.cos(h / 2);
+    if (v.R) { const R = [cs, 0, sn, 0, 1, 0, -sn, 0, cs]; for (let i = 0; i < 9; i++) v.R[i] = R[i]; }
+    v.vel[0] = o.hx * o.speed; v.vel[1] = 0; v.vel[2] = o.hz * o.speed; v.brake = o.braking ? 0.75 : 0;
+    const ds = o.dist - (c.dist || 0); c.dist = o.dist;
+    v.wheels.forEach((W, k) => { W.spin = (W.spin || 0) + ds / (k < 2 ? sp.tireF.rr : sp.tireR.rr); if (k < 2) W.steer = o.steer; });
+    c.pose = o; c.car.model.update(v, dt);
+  }
   update(dt) {
-    if (this.done) return; this.t += dt; const u = clamp((this.t - this.T0) / (this.T1 - this.T0 - 0.4), 0, 1), e = 1 - Math.pow(1 - u, 2.3);
-    for (const sl of this.slots) { const s = sl.s0 + (sl.s1 - sl.s0) * e, ds = s - sl.prev; sl.prev = s; sl.spin += ds / sl.car.spec.tireR.rr; this.place(sl, s, smoothstep(0.55, 1, e)); sl.car.model.update(sl.car.v, dt); }
-    this.centroid();
-    const h = this.g.camera.position.y - this.gridC.y, U = this.line.material.uniforms; U.uT.value += dt; U.uA.value = Math.min(1, this.t / 0.8) * (1 - smoothstep(this.T1 - 0.6, this.T1 + 1.0, this.t)); U.uW.value = clamp(h * 0.011, 1.2, 10); this.line.material.depthTest = h < 160;
-    this.marks.forEach((m, k) => { const v = this.slots[k].car.v; m.position.set(v.pos[0], v.pos[1] + 4, v.pos[2]); m.material.opacity = clamp((h - 70) / 200, 0, 1); });
-    const ov = $('intro'); if (ov) ov.classList.toggle('show', this.t > 0.3 && this.t < this.T1 - 1.2);
-    if (this.t >= this.T2) this.finish();
+    if (this.done) return; this.t += dt; this.dt = dt;
+    for (const c of this.cars) this.apply(c, this.poseAt(c, this.t - c.t0), dt);
+    const cp = this.g.camera.position; let best = null, bd = 1e9; for (const c of this.cars) { if (c.k === this.pk) continue; const d = Math.hypot(c.pose.x - cp.x, c.pose.z - cp.z); if (d < bd) { bd = d; best = c; } }
+    CarModel.extraDetail = best && bd < 30 ? best.car.model : null;   // the nearest opponent shows its full detail too
+    const ov = $('intro'); if (ov) ov.classList.toggle('show', this.t > 0.3 && this.t < 2.6);
+    if (this.t >= this.tEnd) this.finish();
   }
+  look(cam, x, y, z, fov) { cam.up.set(0, 1, 0); cam.lookAt(x, y, z); if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); } }
+  gridShot(cam, e) { const a = this.at(lerp(92, 88, e), 0), y = a.y + lerp(21, 19, e); cam.position.set(a.x, y, a.z); const b = this.at(42, 0); this.look(cam, b.x, b.y, b.z, 44); }   // behind the grid: the nearest car about 45 degrees below, the far end running up to the horizon
   camera(cam) {
-    const t = this.t;
-    if (t < this.T1) {   // from straight above, then down and to the side of the cars as they roll round, so they cross the screen
-      const u = smoothstep(this.T0 * 0.45, this.T1, t), uf = smoothstep(0.4, this.T0 + 2.4, t), look = this.v1.copy(this.ctr).lerp(this.v2.copy(this.carsC).lerp(this.gridC, smoothstep(0.5, 1, u)), uf);
-      const h = this.H * Math.pow(70 / this.H, u), side = lerp(0.04, 0.78, u) * h, Y = this.v3.set(0, 1, 0);
-      cam.position.copy(look).addScaledVector(this.Rt, -side); cam.position.y += h; cam.up.copy(this.Rt).lerp(Y, smoothstep(0.15, 0.85, u)).normalize(); cam.lookAt(look);
-      if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); } this.sP = cam.position.clone(); this.sQ = cam.quaternion.clone();
-    } else {   // swoop down behind your car into the real start camera
-      const u = clamp((t - this.T1) / (this.T2 - this.T1), 0, 1), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2, P0 = this.sP, P3 = this.endP;
-      const P1 = this.v1.copy(P0).lerp(P3, 0.3); P1.y = lerp(P0.y, P3.y, 0.15); const P2 = this.v2.copy(P3).addScaledVector(this.gridF, -16); P2.y += 6; const q = 1 - e;
-      cam.position.set(q * q * q * P0.x + 3 * q * q * e * P1.x + 3 * q * e * e * P2.x + e * e * e * P3.x, q * q * q * P0.y + 3 * q * q * e * P1.y + 3 * q * e * e * P2.y + e * e * e * P3.y, q * q * q * P0.z + 3 * q * q * e * P1.z + 3 * q * e * e * P2.z + e * e * e * P3.z);
-      cam.quaternion.copy(this.sQ).slerp(this.endQ, smoothstep(0, 1, e)); cam.up.set(0, 1, 0); cam.fov = lerp(50, this.endF, e); cam.updateProjectionMatrix();
+    const t = this.t, P = this.P, pc = this.cars[this.pk], o = pc.pose, ease = x => x * x * (3 - 2 * x);
+    const shot = t >= this.T4 ? 4 : !P ? (t < this.T3 ? 1 : 3) : t < this.T1 ? 0 : t < this.T2 ? 1 : t < this.T3 ? 2 : 3;
+    if (shot !== this.shot) { this.shot = shot; this.cb = null; if (shot === 4) { this.gridShot(cam, 1); this.cP = cam.position.clone(); this.cQ = cam.quaternion.clone(); this.cF = cam.fov; } else this.g.post.reset = true; }   // a cut, except into the crane, which carries on from the grid shot
+    if (shot === 0) {   // close on your car in its garage, pulling back out into the pit lane
+      const G = P.garB[this.pk], e = ease(clamp(t / this.T1, 0, 1)), a = this.at(lerp(G - 1.8, G - 13, e), lerp(P.dFront + 1.8, P.dLane - 2.5, e));   // starts mid-garage, clears the partition well outside the garage front
+      cam.position.set(a.x, a.y + lerp(1.0, 3.4, e), a.z); this.look(cam, o.x, o.y + 0.55, o.z, lerp(46, 52, e));
+    } else if (shot === 1) {   // low tracking shot from beside the pit wall (or the track edge) as your car pulls away
+      const want = P ? Math.min(P.garB[this.pk] - 9, o.b - 9) : o.b - 10; this.cb = this.cb == null ? want : this.cb + (want - this.cb) * (1 - Math.exp(-(this.dt || 0.016) * 8));   // smoothing per second, not per frame
+      const a = this.at(this.cb, P ? P.dWall + 0.9 : (this.tr.def.width / 2 + 2.5) * (pc.d1 * this.side > 0 ? -1 : 1)); cam.position.set(a.x, a.y + 1.25, a.z); this.look(cam, o.x, o.y + 0.5, o.z, 48);
+    } else if (shot === 2) {   // low at the pit exit as the cars swing out past the camera
+      const a = this.at(P.bMerge - 22, P.hw + 7), w = smoothstep(this.T2, this.T2 + 1.4, t), m = this.at(P.bExit - 12, P.dLane - 2);
+      cam.position.set(a.x, a.y + 1.5, a.z); this.look(cam, lerp(m.x, o.x, w), lerp(m.y, o.y, w) + 0.6, lerp(m.z, o.z, w), 44);
+    } else if (shot === 3) this.gridShot(cam, ease(clamp((t - this.T3) / Math.max(1, this.T4 - this.T3), 0, 1)));   // behind the grid, 45 degrees down
+    else {   // crane down into your car: the cutscene ends exactly on your start camera
+      const e = ease(ease(clamp((t - this.T4) / (this.tEnd - this.T4), 0, 1))); cam.position.lerpVectors(this.cP, this.endP, e); cam.quaternion.copy(this.cQ).slerp(this.endQ, e); cam.fov = lerp(this.cF, this.endF, e); cam.updateProjectionMatrix();
     }
   }
   skip() { if (this.t > 0.3 && !this.done) this.finish(); }
   finish() {
-    if (this.done) return; this.done = true; const g = this.g;
-    for (const sl of this.slots) { sl.car.v.placeAt(sl.s1, sl.d1); sl.car.model.update(sl.car.v, 0.016); }   // exactly the grid the race has always used
-    g.scene.remove(this.line); this.line.geometry.dispose(); this.line.material.dispose(); for (const m of this.marks) { g.scene.remove(m); m.material.dispose(); }
-    const ov = $('intro'); if (ov) { ov.classList.remove('show'); ov.classList.add('hidden'); } g.intro = null; g.beginCountdown();
+    if (this.done) return; this.done = true; const g = this.g, cam = g.camera;
+    for (const c of this.cars) { const v = c.car.v, S = c.snap; for (let i = 0; i < 3; i++) { v.pos[i] = S.pos[i]; v.vel[i] = S.vel[i]; } for (let i = 0; i < 4; i++) v.q[i] = S.q[i]; if (S.R) for (let i = 0; i < 9; i++) v.R[i] = S.R[i]; if (S.w) for (let i = 0; i < S.w.length; i++) v.w[i] = S.w[i];
+      v.gear = S.gear; v.brake = S.brake; v.wheels.forEach((W, k) => { W.steer = S.wh[k][0]; W.spin = S.wh[k][1]; }); c.car.model.update(v, 0.016); }   // exactly the grid the race has always used
+    g.introHold = null;   // the race begins on your own camera
+    CarModel.farDist = this.farWas; CarModel.extraDetail = null;
+    const ov = $('intro'); if (ov) { ov.classList.remove('show'); ov.classList.add('closing'); clearTimeout(g.introClose); g.introClose = setTimeout(() => { ov.classList.add('hidden'); ov.classList.remove('closing'); }, 650); }   // letterbox slides away as the race begins
+    g.intro = null; g.beginCountdown();
   }
 }
 
@@ -8463,7 +8600,13 @@ const Game = {
     this.showScreen(null); this.el.lights.classList.add('hidden'); this.el.touch.classList.add('hidden');
     this.intro = new RaceIntro(this); this.state = 'intro'; this.setHud(false); this.post.reset = true;
     const d = this.track.def, n = this.cars.length, L = this.settings.laps; $('iKick').textContent = this.spectate ? 'Broadcast' : 'Race day'; $('iTitle').textContent = d.name;
-    $('iSub').textContent = [d.subtitle, L + (L === 1 ? ' lap' : ' laps'), n + (n === 1 ? ' car' : ' cars')].join('  \u00b7  '); $('intro').classList.remove('hidden', 'show');
+    $('iSub').textContent = [d.subtitle, L + (L === 1 ? ' lap' : ' laps'), n + (n === 1 ? ' car' : ' cars')].join('  \u00b7  '); clearTimeout(this.introClose); $('intro').classList.remove('hidden', 'show', 'closing');
+  },
+  applyIntroHold() {   // hold the intro's grid shot while the lights come on, then ease down into the start camera before they go out
+    const H = this.introHold, cam = this.camera; if (this.state !== 'countdown') { this.introHold = null; return; }
+    const e = smoothstep(1.9, 3.6, 4.2 - this.countdown), f = e * e * (3 - 2 * e); if (!H.tp) { H.tp = new THREE.Vector3(); H.tq = new THREE.Quaternion(); }
+    H.tp.copy(cam.position); H.tq.copy(cam.quaternion); cam.position.copy(H.p).lerp(H.tp, f); cam.quaternion.copy(H.q).slerp(H.tq, f); cam.fov = lerp(H.f, cam.fov, f); cam.updateProjectionMatrix();
+    if (e >= 1) this.introHold = null;
   },
   openSetup() { if (this.state !== 'menu') return; this.setupOpen = true; $('menu').classList.add('setup'); if (this.garage) { this.garage.shift = 1; this.garage.tDist = Math.max(this.garage.tDist, 0.5); } const b = $('raceBtn'); if (b) setTimeout(() => b.focus({ preventScroll: true }), 60); },
   closeSetup(quiet) { this.setupOpen = false; const m = $('menu'); if (m) m.classList.remove('setup'); if (this.garage) this.garage.shift = 0; if (!quiet) { const b = $('selBtn'); if (b) b.focus({ preventScroll: true }); } },
@@ -8815,7 +8958,7 @@ const Game = {
     if (this.state === 'menu' && this.garage && this.garage.active) { const G = this.garage; G.update(dt, this.camera); this.post.m.comp.uniforms.uSunOn.value = 0; this.post.p.mb = 0; this.post.p.dof = 0; this.post.render(G.scene, this.camera, Math.max(dt, 1 / 240)); this.camPrev.copy(this.camera.position); this.audioUpdate(dt); return; }
     if (this.state === 'intro' && this.intro) this.intro.update(dt);
     if ((this.cpuTier || 0) >= 2) { const sm = this.renderer.shadowMap; sm.autoUpdate = false; sm.needsUpdate = ((this.frameNo = (this.frameNo || 0) + 1) & 1) === 0; }
-    this.updateCamera(dt); this.world.update(dt, this.camera);
+    this.updateCamera(dt); if (this.introHold) this.applyIntroHold(); this.world.update(dt, this.camera);
     updateCarProbes(this.cars, this.world.probes, this.probeFrame = (this.probeFrame || 0) + 1);
     const C = this.post.m.comp.uniforms, sd = this.world.sunDir, cam = this.camera;
     const sp = this.t6.copy(sd).multiplyScalar(5000).add(cam.position).project(cam), facing = cam.getWorldDirection(this.t5).dot(sd) > 0;
@@ -8886,6 +9029,7 @@ const Game = {
     const win = this.fA / this.fN > 1 / 40 ? 0.5 : 1; if (this.fA < win) return;   // judge every second, every half second when far too slow
     const avg = this.fA / this.fN, cpu = this.cA / this.fN / 1000, ft = this.fT.sort((x, y) => x - y), typ = ft[Math.floor(ft.length * 0.9)];
     this.fA = 0; this.fN = 0; this.cA = 0; this.fT = [];
+    if (this.state === 'menu') return;   // garage and menus: loading hitches there say nothing about how the race will run
     this.govCool = Math.max(0, (this.govCool || 0) - 1);
     // hold 60 fps without flapping: one change at a time with a cooldown, and the right cure for the limit we hit.
     // "typ" is the 90th-percentile frame: more than one frame in ten running late is stutter, while a lone hitch
@@ -8894,6 +9038,17 @@ const Game = {
       this.okT = 0;
       if (this.probe) { this.dynScale = this.probe; this.probe = 0; this.probeWait = Math.min(160, (this.probeWait || 10) * 2); this.resize(); this.govCool = 2; this.savePerf(); return; }   // the last step up was too much: undo it, and wait longer before trying again
       if (this.govCool > 0) return;
+      // every frame ~33 ms is a 30 fps lock (Chrome's battery saver, or a frame rate halved by vsync). Try a few cuts that can be
+      // undone; if the lock does not lift, the cuts were not helping, so put the picture back and stop cutting.
+      const med = ft[ft.length >> 1], lock30 = med > 0.031 && med < 0.036 && ft[Math.floor(ft.length * 0.1)] > 0.028;
+      if (lock30) {
+        if (this.lockHeld) return;
+        const L = this.lockSnap || (this.lockSnap = { s: this.dynScale, m: !!this.noMsaa, n: 0 });
+        if (++L.n > 3) { this.dynScale = L.s; this.noMsaa = L.m; this.lockHeld = true; this.resize(); return; }
+        if (!this.noMsaa && this.gl2 && QUALITY[this.settings.quality].msaa) this.noMsaa = true; else this.dynScale = Math.max(0.5, this.dynScale - 0.15);
+        this.resize(); this.govCool = 2; return;   // not saved: a lock says nothing lasting about this computer
+      }
+      if (this.lockSnap) { this.lockSnap = null; this.lockHeld = false; }
       const cpuBound = this.state !== 'menu' && cpu > avg * 0.7;
       if (cpuBound && (this.cpuTier || 0) < 3) { this.cpuTier = (this.cpuTier || 0) + 1; this.applyCpuTier(); this.govCool = 3; this.savePerf(); return; }   // CPU-bound: less work, not fewer pixels
       if (cpuBound) return;   // fewer pixels cannot help a CPU-bound frame, so keep the picture sharp
@@ -8902,7 +9057,7 @@ const Game = {
       else if (this.state !== 'menu' && (this.tier || 0) < 3) { this.tier = (this.tier || 0) + 1; this.applyTier(); this.govCool = 3; }
       this.savePerf();
     } else {
-      this.okT = (this.okT || 0) + win;
+      this.okT = (this.okT || 0) + win; if (this.lockSnap) { this.lockSnap = null; this.lockHeld = false; }
       if (this.probe) { if (this.okT >= 3) { this.probe = 0; this.probeWait = 10; this.savePerf(); } return; }   // the step up held
       if (this.dynScale >= 1 || this.govCool > 0 || this.state !== 'race') return;
       // on a 60 Hz screen frames never come in faster than 60 fps, so headroom is invisible: after a calm spell, try a little sharper
