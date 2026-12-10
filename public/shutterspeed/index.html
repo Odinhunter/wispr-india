@@ -304,14 +304,13 @@ const G = { quality: 'high' }; // shared game state namespace
    whose lengths are solved so the loop closes exactly. Net turning must be +-360. */
 const TRACK_DEFS = [
   {
-    id: 'coast', name: 'Porto Lumen', subtitle: 'Coastal Circuit', difficulty: 'Easy', seed: 11,
-    blurb: 'Wide, flowing and fast. A long seafront straight, sweeping bends and forgiving run-off.',
-    width: 15, runoff: 16, wallOutsideExtra: 14, maxBank: 0.0,
-    corners: [[620, 0, 150], [730, 260, 210], [610, 500, 72], [300, 540, 165], [160, 390, 110],
-      [-60, 430, 120], [-300, 620, 62], [-560, 530, 160], [-680, 260, 140], [-620, 0, 150]],
+    id: 'ring', name: 'Lumen Ring', subtitle: 'Grand Prix Circuit', difficulty: 'Easy', seed: 11,
+    blurb: 'A purpose-built grand prix ring in rolling green hills. Wide and fast, with two long straights, flowing sweepers and huge run-off.',
+    width: 16, runoff: 18, wallOutsideExtra: 16, maxBank: 0.0,
+    corners: [[650, 0, 150], [680, 480, 110], [300, 700, 60], [-450, 600, 120], [-700, 250, 110], [-600, 0, 120]],
     start: -0.05,
-    elev: [[0, 4], [0.18, 6], [0.32, 14], [0.45, 22], [0.58, 18], [0.72, 9], [0.86, 5]],
-    env: 'coast'
+    elev: [[0, 12], [0.15, 10], [0.3, 15], [0.45, 21], [0.6, 22], [0.75, 16], [0.9, 12]],
+    env: 'ring'
   },
   {
     id: 'alpine', name: 'Hochwald Ring', subtitle: 'Alpine Forest', difficulty: 'Medium', seed: 23,
@@ -412,6 +411,11 @@ const SURF_PROPS = [
 /* Terrain functions: base = smooth elevation diffused from the road, dr = distance to road (m) */
 const COAST_ISLANDS = [[-2900, -3300, 950, 150], [1700, -4300, 1400, 240], [4300, -2500, 700, 95]];
 const TERRAIN_FN = {
+  ring(x, z, nz, base, dr) {   // rolling Eifel-style hills; the circuit sits in a broad green valley
+    const relief = 7 * nz.fbm(x / 240, z / 240, 4) * smoothstep(12, 120, dr) + 1.5 * nz.fbm(x / 70, z / 70, 3) * smoothstep(8, 40, dr);
+    const hills = 55 * smoothstep(120, 700, dr) * (0.55 + 0.45 * nz.fbm(x / 520, z / 520, 4)) + 120 * smoothstep(600, 1800, dr) * (0.35 + 0.65 * nz.ridged(x / 900, z / 900, 4));
+    return base + relief + hills;
+  },
   coast(x, z, nz, base, dr) {
     const shore = -85 + 28 * nz.noise(x / 260, 3.1) + 10 * nz.noise(x / 70, 8.4);
     const inland = z - shore;
@@ -585,6 +589,7 @@ class Track {
     if (ad <= hw + cw) return SURF.CURB;
     const env = this.def.env, e = ad - hw - cw;
     if (env === 'coast') return e < 7 ? SURF.RUNOFF : SURF.GRASS;
+    if (env === 'ring') return e < 10 ? SURF.RUNOFF : SURF.GRASS;   // wide paved run-off
     if (env === 'canyon') return SURF.DIRT;
     // alpine: gravel traps on outside of corners
     const out = (this.curv[i] < 0) === (d > 0);
@@ -1702,12 +1707,14 @@ function makeNoiseTex(size) {
 
 /* ---------- environment presets ---------- */
 const ENV_PRESETS = {
-  coast: { sunElev: 29, sunAz: 200, sunInt: 3.3, sunCol: [1.0, 0.9, 0.76], turb: 2.4, ray: 1.7, mie: 0.005, mieG: 0.8, cloud: 0.3, skyScale: 0.55,
-    fogCol: [0.55, 0.66, 0.80], fogSun: [1.0, 0.86, 0.66], fogDens: 0.00026, fogFall: 0.004, ground: [0.16, 0.15, 0.10], cloudTint: [1.0, 0.93, 0.84], expKey: 0.15 },
-  alpine: { sunElev: 46, sunAz: 145, sunInt: 3.3, sunCol: [1.0, 0.97, 0.92], turb: 2.0, ray: 1.4, mie: 0.004, mieG: 0.78, cloud: 0.45, skyScale: 0.52,
-    fogCol: [0.52, 0.62, 0.76], fogSun: [0.95, 0.90, 0.80], fogDens: 0.00042, fogFall: 0.0022, ground: [0.06, 0.09, 0.045], cloudTint: [1.0, 0.98, 0.95], expKey: 0.15 },
-  canyon: { sunElev: 23, sunAz: 245, sunInt: 3.5, sunCol: [1.0, 0.80, 0.58], turb: 4.5, ray: 1.0, mie: 0.008, mieG: 0.82, cloud: 0.12, skyScale: 0.58,
-    fogCol: [0.70, 0.62, 0.55], fogSun: [1.0, 0.76, 0.52], fogDens: 0.00024, fogFall: 0.003, ground: [0.32, 0.17, 0.09], cloudTint: [1.0, 0.86, 0.7], expKey: 0.16 }
+  ring: { sunElev: 34, sunAz: 210, sunInt: 4.0, sunCol: [1.0, 0.93, 0.82], turb: 2.6, ray: 1.6, mie: 0.005, mieG: 0.8, cloud: 0.4, skyScale: 0.55,
+    fogCol: [0.56, 0.65, 0.76], fogSun: [1.0, 0.9, 0.74], fogDens: 0.00022, fogFall: 0.003, ground: [0.08, 0.10, 0.05], cloudTint: [1.0, 0.96, 0.9], expKey: 0.15 },
+  coast: { sunElev: 29, sunAz: 200, sunInt: 4.1, sunCol: [1.0, 0.9, 0.76], turb: 2.4, ray: 1.7, mie: 0.005, mieG: 0.8, cloud: 0.3, skyScale: 0.55,
+    fogCol: [0.55, 0.66, 0.80], fogSun: [1.0, 0.86, 0.66], fogDens: 0.0002, fogFall: 0.004, ground: [0.16, 0.15, 0.10], cloudTint: [1.0, 0.93, 0.84], expKey: 0.15 },
+  alpine: { sunElev: 46, sunAz: 145, sunInt: 4.0, sunCol: [1.0, 0.97, 0.92], turb: 2.0, ray: 1.4, mie: 0.004, mieG: 0.78, cloud: 0.45, skyScale: 0.52,
+    fogCol: [0.52, 0.62, 0.76], fogSun: [0.95, 0.90, 0.80], fogDens: 0.00034, fogFall: 0.0022, ground: [0.06, 0.09, 0.045], cloudTint: [1.0, 0.98, 0.95], expKey: 0.15 },
+  canyon: { sunElev: 23, sunAz: 245, sunInt: 4.2, sunCol: [1.0, 0.80, 0.58], turb: 4.5, ray: 1.0, mie: 0.008, mieG: 0.82, cloud: 0.12, skyScale: 0.58,
+    fogCol: [0.70, 0.62, 0.55], fogSun: [1.0, 0.76, 0.52], fogDens: 0.0002, fogFall: 0.003, ground: [0.32, 0.17, 0.09], cloudTint: [1.0, 0.86, 0.7], expKey: 0.16 }
 };
 function sunVector(P) { const el = P.sunElev * Math.PI / 180, az = P.sunAz * Math.PI / 180; return new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize(); }
 
@@ -1776,14 +1783,39 @@ vec4 rk2 = texture2D(uNoise, wp.zy * 0.4) * bw.x + nS * bw.y + texture2D(uNoise,
 float eRoad = vTer.x, tao = vTer.y, grav = vTer.z;
 vec3 col; float tRough = 0.95; float tBump = (nF.b - 0.5) * 0.06 + (nS.g - 0.5) * 0.12;
 #if TENV == 0
-  float dry = smoothstep(0.38, 0.68, nL.r + (nM.g - 0.5) * 0.5);
-  vec3 grass = mix(vec3(0.060, 0.085, 0.028), vec3(0.17, 0.15, 0.072), dry) * (0.72 + 0.56 * nS.r) * (0.85 + 0.3 * nF.b);
-  vec3 soil = vec3(0.24, 0.18, 0.115) * (0.8 + 0.4 * nF.g);
-  col = mix(grass, soil, smoothstep(0.6, 0.78, nM.b + (nS.a - 0.5) * 0.4) * 0.8);
-  float rockM = smoothstep(0.30, 0.48, slope + (nM.r - 0.5) * 0.3);
-  col = mix(col, vec3(0.46, 0.43, 0.38) * (0.6 + 0.6 * rk.g) * (0.82 + 0.36 * rk2.b), rockM); tBump += rockM * (rk2.r - 0.5) * 0.5;
-  float maq = smoothstep(0.42, 0.62, nL.b + nM.r * 0.35 + slope * 0.6) * smoothstep(6.0, 18.0, wp.y);
-  col = mix(col, vec3(0.04, 0.055, 0.028) * (0.7 + 0.6 * nS.g) * (0.85 + 0.3 * nF.b), maq * (1.0 - rockM) * 0.85); tBump += maq * (nS.r - 0.5) * 0.25;
+  vec2 fp = wp.xz / 95.0, fi = floor(fp), ff = fract(fp), pid = vec2(0.0); float d1 = 8.0, d2 = 8.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(float(i), float(j)), o = vec2(tHash(fi + g), tHash(fi + g + 17.31)) * 0.8 + 0.1, r = g + o - ff; float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; pid = fi + g; } else if (d < d2) d2 = d;
+  }
+  float pEdge = (sqrt(d2) - sqrt(d1)) * 95.0, pt = tHash(pid + 5.17), pa = tHash(pid + 9.3) * 3.14159;
+  vec2 pr = vec2(cos(pa) * wp.x + sin(pa) * wp.z, -sin(pa) * wp.x + cos(pa) * wp.z);
+  float dry = smoothstep(0.25, 0.75, nL.r + (nM.g - 0.5) * 0.45);
+  vec3 straw = mix(vec3(0.20, 0.155, 0.065), vec3(0.25, 0.20, 0.095), nS.r) * (0.85 + 0.3 * nF.b);
+  vec3 green = vec3(0.062, 0.088, 0.03) * (0.75 + 0.5 * nS.r) * (0.85 + 0.3 * nF.b);
+  vec3 soilR = vec3(0.25, 0.115, 0.05) * (0.8 + 0.4 * nF.g);
+  col = mix(green, straw, dry * 0.85 + 0.1);
+  float lowland = 1.0 - smoothstep(90.0, 150.0, wp.y + (nM.r - 0.5) * 40.0), flatM = 1.0 - smoothstep(0.12, 0.3, slope);
+  float field = lowland * flatM * smoothstep(2.0, 6.0, pEdge);
+  if (pt < 0.22) { col *= 0.94 + 0.08 * sin(pr.x * 6.2831 / 4.5); }
+  else if (pt < 0.42) { vec2 og = fract(pr / 7.0) - 0.5; float tree = 1.0 - smoothstep(0.16, 0.26, length(og));
+    col = mix(col, mix(soilR * 0.9, straw, 0.4), field * 0.6); col = mix(col, vec3(0.065, 0.078, 0.048) * (0.8 + 0.4 * nS.g), field * tree * 0.9); }
+  else if (pt < 0.56) { float row = 1.0 - smoothstep(0.18, 0.32, abs(fract(pr.x / 2.3) - 0.5)); col = mix(col, mix(soilR, vec3(0.07, 0.095, 0.03) * (0.8 + 0.4 * nS.b), row), field * 0.9); }
+  else if (pt < 0.62) { col = mix(col, mix(soilR * 0.85, straw * 0.9, 0.35 + 0.25 * nS.g) * (0.78 + 0.22 * sin(pr.x * 6.2831 / 0.9)), field * 0.85); }   // ploughed terra rossa with stubble
+  else if (pt < 0.82) { col = mix(col, green * 1.1, field * 0.85); }
+  float hedge = (1.0 - smoothstep(0.8, 2.2, pEdge)) * lowland;
+  col = mix(col, tHash(pid + 2.0) < 0.5 ? vec3(0.03, 0.045, 0.02) * (0.8 + 0.4 * nF.r) : vec3(0.30, 0.28, 0.24) * (0.8 + 0.4 * nF.g), hedge * 0.85);
+  float terr = smoothstep(0.12, 0.2, slope) * (1.0 - smoothstep(0.5, 0.62, slope)) * smoothstep(8.0, 14.0, wp.y) * (1.0 - smoothstep(170.0, 220.0, wp.y));
+  float ty = fract(wp.y / 2.4 + (nM.b - 0.5) * 0.15), wallT = (1.0 - smoothstep(0.06, 0.12, ty)) * terr, shadeT = smoothstep(0.85, 1.0, ty) * terr;
+  col = mix(col, mix(soilR * 0.8, vec3(0.068, 0.08, 0.05), step(0.5, tHash(floor(pr / 6.5)))), terr * 0.35);
+  col = mix(col, vec3(0.33, 0.31, 0.27) * (0.75 + 0.45 * rk2.g), wallT * 0.9); col *= 1.0 - 0.35 * shadeT;
+  float rockM = smoothstep(0.42, 0.6, slope + (nM.r - 0.5) * 0.3);
+  col = mix(col, vec3(0.50, 0.47, 0.41) * (0.6 + 0.6 * rk.g) * (0.82 + 0.36 * rk2.b), rockM); tBump += rockM * (rk2.r - 0.5) * 0.5;
+  float maq = smoothstep(0.45, 0.65, nL.b + nM.r * 0.3 + slope * 0.5) * smoothstep(20.0, 60.0, wp.y) * (1.0 - terr * 0.6);
+  float clump = smoothstep(0.35, 0.6, texture2D(uNoise, wp.xz * 0.09).a);
+  col = mix(col, vec3(0.032, 0.045, 0.022) * (0.7 + 0.6 * nS.g), maq * (1.0 - rockM) * mix(0.55, 0.95, clump)); tBump += maq * (nS.r - 0.5) * 0.25;
+  float verge = 1.0 - smoothstep(14.0, 24.0, eRoad);
+  col = mix(col, vec3(0.068, 0.10, 0.034) * (0.85 + 0.25 * nS.r) * (0.9 + 0.16 * step(0.5, fract(eRoad / 3.2))), verge);
   float sandM = 1.0 - smoothstep(2.6, 4.2, wp.y + (nS.r - 0.5) * 1.2);
   vec3 sand = vec3(0.56, 0.48, 0.35) * (0.88 + 0.24 * nF.r) * (1.0 - 0.5 * (1.0 - smoothstep(0.35, 1.1, wp.y)));
   col = mix(col, sand, sandM);
@@ -1802,6 +1834,18 @@ vec3 col; float tRough = 0.95; float tBump = (nF.b - 0.5) * 0.06 + (nS.g - 0.5) 
   col = mix(col, vec3(0.36, 0.33, 0.29) * (0.7 + 0.6 * texture2D(uNoise, wp.xz * 3.1).a), gm);
   col = mix(col, vec3(0.12, 0.10, 0.08) * (0.8 + 0.4 * nF.g), (1.0 - smoothstep(1.2, 2.4, eRoad)) * 0.7);
   tRough = mix(0.95, 0.9, rockM); tBump += gm * 0.08 * (nF.a - 0.5);
+#elif TENV == 3
+  float lush = smoothstep(0.3, 0.7, nL.g + (nM.r - 0.5) * 0.4);
+  vec3 meadow = mix(vec3(0.075, 0.098, 0.034), vec3(0.11, 0.115, 0.05), smoothstep(0.55, 0.8, nL.r + (nM.g - 0.5) * 0.3)) * (0.8 + 0.4 * nS.r) * (0.88 + 0.24 * nF.b);
+  col = mix(meadow, meadow * vec3(0.92, 1.05, 0.95), lush);
+  col = mix(col, vec3(0.075, 0.058, 0.04) * (0.75 + 0.5 * nS.g), smoothstep(0.15, 0.55, 1.0 - tao + (nM.b - 0.5) * 0.3) * 0.85);
+  float rockM = smoothstep(0.42, 0.6, slope + (nM.r - 0.5) * 0.3);
+  col = mix(col, vec3(0.34, 0.33, 0.31) * (0.6 + 0.6 * rk.g) * (0.82 + 0.36 * rk2.b), rockM); tBump += rockM * (rk2.r - 0.5) * 0.5;
+  float verge = 1.0 - smoothstep(30.0, 42.0, eRoad), stripe = step(0.5, fract(eRoad / 4.0));
+  col = mix(col, vec3(0.07, 0.105, 0.035) * (0.9 + 0.12 * stripe) * (0.92 + 0.16 * nS.r), verge);
+  float ro = 1.0 - smoothstep(9.4, 10.4, eRoad);
+  col = mix(col, vec3(0.105, 0.102, 0.098) * (0.85 + 0.3 * nS.g) * (0.9 + 0.2 * nF.r), ro);
+  tRough = mix(mix(0.95, 0.88, rockM), 0.85, ro); tBump *= 1.0 - ro * 0.85;
 #else
   vec3 sandC = vec3(0.46, 0.235, 0.12) * (0.82 + 0.36 * nS.r) * (0.88 + 0.24 * nF.g);
   float band = sin(wp.y * 1.15 + (rk.r - 0.5) * 3.0) * 0.5 + 0.5, band2 = sin(wp.y * 0.37 + 1.3) * 0.5 + 0.5;
@@ -1817,10 +1861,10 @@ col *= mix(1.0, tao, 0.8);
 diffuseColor.rgb = col;
 `;
 function terrainMaterial(env) {
-  const id = { coast: 0, alpine: 1, canyon: 2 }[env];
+  const id = { coast: 0, alpine: 1, canyon: 2, ring: 3 }[env];
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
   m.defines = { STANDARD: '', TENV: id };
-  return patchMat(m, { key: 'terrain' + id, vHead: 'attribute vec3 aTer; varying vec3 vTer;', vMain: 'vTer = aTer;', fHead: 'varying vec3 vTer;',
+  return patchMat(m, { key: 'terrain' + id, vHead: 'attribute vec3 aTer; varying vec3 vTer;', vMain: 'vTer = aTer;', fHead: 'varying vec3 vTer;\nfloat tHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
     fMap: TERRAIN_FMAP, fRough: 'roughnessFactor = tRough;', fNormal: 'normal = normalize((viewMatrix * vec4(bumpWorld(normalize(vWNrm), tBump), 0.0)).xyz);' });
 }
 
@@ -1934,7 +1978,8 @@ if (ad > hw && cw > 0.01 && ad < hw + cw) {
   col = mix(cc, vec3(0.05), rub * 0.5 + smoothstep(0.75, 1.0, (ad - hw) / cw) * 0.35);
   rRough = 0.5; rBump += sin(sA * 6.2831 / 0.55) * 0.006;
 }
-if (ad > hw + cw) { col = mix(col * 1.3, vec3(0.15, 0.13, 0.1), 0.35 + 0.3 * a2.g); rRough = 0.9; }
+if (ad > hw + cw) { if (cw > 0.01) { col = vec3(0.06, 0.17, 0.065) * (0.85 + 0.25 * a3.r) * (0.9 + 0.2 * a1.b); rRough = 0.6; }   // painted run-off beside corner kerbs
+  else { col = mix(col * 1.3, vec3(0.15, 0.13, 0.1), 0.35 + 0.3 * a2.g); rRough = 0.9; } }
 diffuseColor.rgb = col;
 `;
 function buildRoad(tr) {
@@ -1983,7 +2028,7 @@ function barrierMat(concrete) {
   return patchMat(m, { key: concrete ? 'concrete' : 'steel', vHead: 'attribute vec2 aBar; varying vec2 vBar;', vMain: 'vBar = aBar;', fHead: 'varying vec2 vBar;', fMap: BARRIER_FMAP });
 }
 function buildBarriers(tr) {
-  const env = tr.def.env, concrete = env === 'coast', group = new THREE.Group();
+  const env = tr.def.env, concrete = env === 'coast' || env === 'ring', group = new THREE.Group();
   const prof = concrete ? [[0.0, -0.4], [0.0, 0.1], [0.06, 0.3], [0.14, 1.0], [0.42, 1.0], [0.5, -0.4]] : [[0.07, 0.42], [0.0, 0.47], [0.05, 0.56], [0.0, 0.65], [0.07, 0.72], [0.1, 0.72], [0.1, 0.42]];
   const mat = barrierMat(concrete), postMat = barrierMat(false), P = prof.length;
   const posts = [];
@@ -2137,7 +2182,7 @@ const TREE_KINDS = {
 function placeVegetation(tr, density) {
   const env = tr.def.env, rnd = mulberry32(tr.def.seed * 131 + 7), nz = tr.noise, res = { i: 0, t: 0, d: 0, s: 0, far: false };
   const bb = tr.bbox, M = 470, trees = [], rocks = [], canopy = new Canopy(tr);
-  const sp = (env === 'alpine' ? 8.5 : env === 'coast' ? 12 : 11) / Math.sqrt(clamp(density, 0.2, 1.6));
+  const sp = (env === 'alpine' ? 8.5 : env === 'coast' ? 12 : env === 'ring' ? 10 : 11) / Math.sqrt(clamp(density, 0.2, 1.6));
   for (let z = bb.minz - M; z < bb.maxz + M; z += sp) for (let x = bb.minx - M; x < bb.maxx + M; x += sp) {
     const px = x + (rnd() - 0.5) * sp * 0.95, pz = z + (rnd() - 0.5) * sp * 0.95, r1 = rnd(), r2 = rnd(), r3 = rnd();
     if (tr.exclude && tr.exclude(px, pz)) continue;
@@ -2149,11 +2194,17 @@ function placeVegetation(tr, density) {
     const f = nz.fbm(px / 230, pz / 230, 3);
     let kind = null, dens = 0;
     if (env === 'alpine') { dens = 0.8 * smoothstep(-0.3, 0.05, f) * (1 - smoothstep(300, 330, y)) * (1 - smoothstep(0.8, 1.1, sl)); if (near < wall + 14) dens *= 0.55; kind = r2 < 0.82 ? 'spruce' : 'fir'; if (sl > 0.55 && r3 < 0.08) rocks.push({ x: px, y, z: pz, s: 1 + r1 * 3, r: r2 * TAU }); }
+    else if (env === 'ring') {   // spruce and fir forest on the hills, clean open grass around the circuit
+      const forest = smoothstep(-0.12, 0.18, f) * smoothstep(wall + 45, wall + 110, near) * (1 - smoothstep(0.8, 1.1, sl));
+      const copse = (1 - forest) * smoothstep(0.35, 0.55, nz.fbm(px / 90 + 13, pz / 90 - 7, 2)) * smoothstep(wall + 30, wall + 60, near) * 0.5;
+      dens = 0.85 * forest + copse; kind = r2 < 0.62 ? 'spruce' : r2 < 0.92 ? 'fir' : 'shrub';
+    }
     else if (env === 'coast') {
       if (y < 3.6) continue;
       const seaFront = pz < 70 && y < 12, grove = !seaFront && y > 8 && sl < 0.25 && nz.fbm(px / 170 + 40, pz / 170 - 20, 2) > 0.1;
-      dens = seaFront ? 0.5 : grove ? 0.6 : 0.42 * smoothstep(-0.15, 0.25, f) * (1 - smoothstep(0.6, 0.9, sl));
-      kind = seaFront ? (r2 < 0.6 ? 'palm' : r2 < 0.82 ? 'agave' : 'oleander') : grove ? 'olive' : r2 < 0.34 ? 'umbrella' : r2 < 0.55 ? 'cypress' : r2 < 0.8 ? 'shrub' : 'oleander';
+      if (grove) continue;   // olives are planted in orchard rows below
+      dens = seaFront ? 0.5 : 0.42 * smoothstep(-0.15, 0.25, f) * (1 - smoothstep(0.6, 0.9, sl));
+      kind = seaFront ? (r2 < 0.6 ? 'palm' : r2 < 0.82 ? 'agave' : 'oleander') : r2 < 0.3 ? 'umbrella' : r2 < 0.42 ? 'cypress' : r2 < 0.9 ? 'shrub' : 'oleander';
     } else {
       dens = 0.32 * (1 - smoothstep(0.5, 0.8, sl)); kind = r2 < 0.42 ? 'juniper' : 'sage';
       if (r3 < 0.16) rocks.push({ x: px, y, z: pz, s: 0.8 + r1 * r1 * 5, r: r2 * TAU });
@@ -2164,6 +2215,25 @@ function placeVegetation(tr, density) {
     const cr = kind === 'umbrella' ? 0.5 * h : kind === 'spruce' || kind === 'fir' ? 0.24 * h : kind === 'cypress' ? 0.12 * h : 0.4 * h;
     canopy.add(px, pz, cr * 1.3, kind === 'sage' || kind === 'shrub' ? 0.25 : 0.6);
   }
+  if (env === 'coast') {
+    const OL = TREE_KINDS.olive, CY = TREE_KINDS.cypress, nearWall = (px, pz, pad) => { const bf = tr.baseAt(px, pz); if (bf.d > M + 30) return true; if (bf.d < 95) { const r = tr.project(px, pz, -1, res); if (!r.far && Math.abs(r.d) < (r.d > 0 ? tr.wallR[r.i] : tr.wallL[r.i]) + pad) return true; } return false; };
+    for (let z = bb.minz - M; z < bb.maxz + M; z += 8.5) for (let x = bb.minx - M; x < bb.maxx + M; x += 8.5) {   // olive orchards in rows
+      if (nz.fbm(x / 170 + 40, z / 170 - 20, 2) <= 0.1 || rnd() < 0.08 || tr.baseAt(x, z).d > 320) continue;   // far groves: the ground shader carries them
+      const px = x + (rnd() - 0.5) * 0.9, pz = z + (rnd() - 0.5) * 0.9; if ((tr.exclude && tr.exclude(px, pz)) || nearWall(px, pz, 6)) continue;
+      const y = tr.terrainHeight(px, pz); if (y < 8) continue;
+      if (Math.hypot(tr.terrainHeight(px + 1.5, pz) - tr.terrainHeight(px - 1.5, pz), tr.terrainHeight(px, pz + 1.5) - tr.terrainHeight(px, pz - 1.5)) / 3 > 0.3) continue;
+      const h = lerp(OL.h[0], OL.h[1], Math.pow(rnd(), 1.4)); trees.push({ x: px, y: y - 0.15, z: pz, h, kind: 'olive', r: rnd() * TAU, tint: 1 - OL.tint * 0.5 + OL.tint * rnd() }); canopy.add(px, pz, 0.55 * h, 0.6);
+    }
+    for (const b of tr.coastItems || []) {   // cypresses beside houses, like Italian gardens
+      if (rnd() > (b.street ? 0.12 : 0.4)) continue;
+      const n = 1 + Math.floor(rnd() * 3), c = Math.cos(b.yaw), s = Math.sin(b.yaw), side = rnd() < 0.5 ? -1 : 1;
+      for (let k = 0; k < n; k++) {
+        const ox = side * (b.w / 2 + 2.2), oz = -b.d / 2 + 1.5 + k * 2.6, px = b.x + ox * c + oz * s, pz = b.z - ox * s + oz * c, y = tr.terrainHeight(px, pz);
+        if (y < 4 || nearWall(px, pz, 4)) continue;
+        const h = lerp(CY.h[0], CY.h[1], rnd()); trees.push({ x: px, y: y - 0.15, z: pz, h, kind: 'cypress', r: rnd() * TAU, tint: 1 - CY.tint * 0.5 + CY.tint * rnd() });
+      }
+    }
+  }
   return { trees, rocks, canopy };
 }
 
@@ -2172,21 +2242,21 @@ function buildVegetation(veg, env, maxTrees) {
   const tex = {
     spruce: alphaTex(256, 512, paintConifer([18, 36, 22], [50, 78, 42], 11), [26, 44, 26]),
     fir: alphaTex(256, 512, paintConifer([14, 30, 22], [40, 66, 40], 23), [20, 38, 26]),
-    umbrella: alphaTex(512, 256, paintBlob([32, 50, 24], [84, 104, 48], 31, 0.42, 9000), [44, 60, 30]),
+    umbrella: alphaTex(512, 512, paintPineClump(31), [44, 62, 28]),   // needle-tuft clumps (07f-trees.js)
     cypress: alphaTex(128, 512, paintConifer([20, 36, 22], [48, 70, 38], 41), [28, 44, 26]),
-    shrub: alphaTex(256, 256, paintBlob([38, 56, 26], [96, 112, 56], 51, 0.48, 6000), [50, 66, 32]),
+    shrub: alphaTex(256, 256, paintScrubClump(71), [40, 56, 28]),   // macchia: dense small dark leaves
     palm: alphaTex(128, 512, paintPalm, [60, 84, 34]),
     juniper: alphaTex(256, 256, paintBlob([46, 56, 40], [104, 116, 82], 61, 0.48, 6000), [60, 70, 50]),
     sage: alphaTex(256, 256, paintBlob([84, 92, 70], [150, 156, 128], 71, 0.45, 5000), [100, 108, 86]),
-    olive: alphaTex(256, 256, paintBlob([62, 74, 56], [138, 148, 112], 81, 0.46, 7000), [88, 98, 74]),
-    oleander: alphaTex(256, 256, (g, w, h) => { paintBlob([34, 56, 28], [86, 108, 56], 91, 0.48, 6000)(g, w, h); const r = mulberry32(5); for (let i = 0; i < 700; i++) { const a = r() * TAU, rr = Math.sqrt(r()); g.fillStyle = rgbS([232, 118, 150], 0.7 + 0.4 * r()); g.beginPath(); g.arc(w / 2 + Math.cos(a) * rr * w * 0.42, h * 0.52 + Math.sin(a) * rr * h * 0.42, 1.6 + r() * 1.8, 0, TAU); g.fill(); } }, [50, 70, 36])
+    olive: alphaTex(512, 512, paintOliveClump(57), [80, 92, 62]),
+    oleander: alphaTex(256, 256, (g, w, h) => { paintBlob([34, 56, 28], [86, 108, 56], 91, 0.48, 6000)(g, w, h); const r = mulberry32(5); for (let i = 0; i < 220; i++) { const a = r() * TAU, rr = Math.sqrt(r()); g.fillStyle = rgbS([232, 118, 150], 0.7 + 0.4 * r()); g.beginPath(); g.arc(w / 2 + Math.cos(a) * rr * w * 0.42, h * 0.52 + Math.sin(a) * rr * h * 0.42, 1.6 + r() * 1.8, 0, TAU); g.fill(); } }, [50, 70, 36])
   };
   const geo = {
     spruce: [cardGeo(3, 0.5, 0.92, 0.08, 0.35, 1.6), trunkGeo(0.018, 0.006, 0.5)], fir: [cardGeo(3, 0.46, 0.9, 0.1, 0.35, 1.6), trunkGeo(0.018, 0.006, 0.5)],
-    umbrella: [cardGeo(4, 1.15, 0.36, 0.62, 0.6, 1.2), trunkGeo(0.028, 0.016, 0.8, 0.06)], cypress: [cardGeo(2, 0.2, 0.94, 0.05, 0.3, 2.5), null],
-    shrub: [cardGeo(3, 1.1, 1.0, -0.05, 0.5, 1.2), null], palm: [frondsGeo(10), trunkGeo(0.024, 0.018, 1.0, 0.07)],
+    umbrella: [clumpCanopyGeo({ n: 26, r: 0.47, y0: 0.66, y1: 0.9, dome: true, tilt: [0.1, 0.75], size: [0.2, 0.32], seed: 31, sph: 1.1 }), umbrellaTrunkGeo()], cypress: [cardGeo(2, 0.2, 0.94, 0.05, 0.3, 2.5), null],
+    shrub: [clumpCanopyGeo({ n: 9, r: 0.42, y0: 0.18, y1: 0.85, dome: false, tilt: [0.4, 1.3], size: [0.45, 0.7], seed: 71, sph: 1.0 }), null], palm: [frondsGeo(10), trunkGeo(0.024, 0.018, 1.0, 0.07)],
     juniper: [cardGeo(3, 1.0, 1.0, -0.02, 0.5, 1.2), trunkGeo(0.04, 0.02, 0.3)], sage: [cardGeo(3, 1.2, 1.0, -0.06, 0.5, 1.2), null],
-    olive: [cardGeo(3, 1.15, 0.72, 0.32, 0.5, 1.2), trunkGeo(0.06, 0.035, 0.5, 0.05)], oleander: [cardGeo(3, 1.1, 1.0, -0.04, 0.5, 1.2), null], agave: [agaveGeo(), null]
+    olive: [clumpCanopyGeo({ n: 14, r: 0.42, y0: 0.32, y1: 0.95, dome: false, tilt: [0.2, 1.2], size: [0.28, 0.42], seed: 57, sph: 1.0 }), trunkGeo(0.06, 0.035, 0.5, 0.05)], oleander: [clumpCanopyGeo({ n: 10, r: 0.42, y0: 0.15, y1: 0.9, dome: false, tilt: [0.4, 1.3], size: [0.45, 0.7], seed: 83, sph: 1.0 }), null], agave: [agaveGeo(), null]
   };
   const bark = patchMat(new THREE.MeshStandardMaterial({ color: env === 'coast' ? new THREE.Color(0.075, 0.058, 0.045) : new THREE.Color(0.05, 0.04, 0.034), roughness: 0.95 }), { key: 'bark' });
   const rockC = env === 'canyon' ? 0x8a4a2a : env === 'alpine' ? 0x6c6c70 : 0x8c8478;
@@ -2279,6 +2349,7 @@ class World {
     await tick();
     prog(0.2, 'Planting forests');
     if (env === 'coast') { this.coastPlan = planCoast(tr); tr.exclude = this.coastPlan.exclude; }
+    else if (env === 'ring') { this.coastPlan = planRing(tr); tr.exclude = this.coastPlan.exclude; }   // pits only: no town, harbour or car park
     this.veg = placeVegetation(tr, this.Q.trees);
     await tick();
     prog(0.4, 'Shaping terrain');
@@ -2290,6 +2361,7 @@ class World {
     this.road = buildRoad(tr); this.group.add(this.road);
     this.barriers = buildBarriers(tr); this.group.add(this.barriers);
     this.props = buildProps(tr); this.group.add(this.props);
+    this.trackside = buildTrackside(tr, env, this.group);   // TecPro on corner exits, marshal posts
     if (this.coastPlan) { this.coast = buildCoastScenery(tr, this.coastPlan); this.group.add(this.coast); }
     await tick();
     prog(0.75, 'Growing trees');
@@ -2297,6 +2369,9 @@ class World {
     if (env === 'coast') { this.sea = buildSea(tr); this.group.add(this.sea); }
     if (this.Q.grass) { this.grass = new GrassField(tr, env, this.Q.grass); this.group.add(this.grass.mesh); }
     await tick();
+    prog(0.86, 'Capturing reflections');
+    { const skyMat = this.sky.material; this.sky.material = makeSkyMat(P, 0);   // capture without the sun disc: its brightness overflows the probe format
+      try { this.probes = await buildProbes(this.r, this.scene, tr, this.group, this.Q); } finally { this.sky.material.dispose(); this.sky.material = skyMat; } }
     prog(0.9, 'Warming up shaders');
   }
   setGantry(on) { const m = this.barriers.userData.gantryLights; m.emissive.setHex(on ? 0x18ff30 : 0xff2a10); }
@@ -2387,8 +2462,8 @@ function buildBanners(tr, group) {
 }
 
 /* main grandstand with a painted crowd */
-function buildGrandstand(tr, side, group) {
-  const L = tr.length, sA = L - 170, sB = L - 25, im = Math.floor((sA + sB) / 2 / tr.ds) % tr.N, len = sB - sA;
+function buildGrandstand(tr, side, group, sMid) {
+  const L = tr.length, sA = sMid !== undefined ? sMid - 72 : L - 170, sB = sMid !== undefined ? sMid + 72 : L - 25, im = Math.floor((sA + sB) / 2 / tr.ds) % tr.N, len = sB - sA;
   const Wl = side > 0 ? tr.wallR[im] : tr.wallL[im], base = trackPoint(tr, im, (Wl + 9) * side);
   const crowd = canvasTex(512, 256, (g, w, h) => {
     const rnd = mulberry32(9); g.fillStyle = '#3a3c40'; g.fillRect(0, 0, w, h);
@@ -2445,7 +2520,7 @@ function buildRoadside(tr, group) {
   const env = tr.def.env, N = tr.N;
   const boardGeo = new THREE.PlaneGeometry(1, 0.75).translate(0, 1.35, 0.03), postGeo = new THREE.BoxGeometry(0.07, 1.05, 0.07).translate(0, 0.52, 0);
   const postMat = propMat({ color: new THREE.Color(0.25, 0.26, 0.27), metalness: 0.7, roughness: 0.5 }, 'post');
-  if (env !== 'coast') {
+  if (env !== 'coast' && env !== 'ring') {
     const L = [], R = [], posts = [];
     for (let i = 0; i < N; i += 9) {
       const k = tr.curv[i]; if (Math.abs(k) < 1 / 95) continue;
@@ -2466,7 +2541,7 @@ function buildRoadside(tr, group) {
       const side = tr.curv[a] > 0 ? -1 : 1;
       for (let n = 1; n <= 3; n++) {
         const i = wrapIdx(a - Math.round((n * 100 + 50) / tr.ds), N); if (Math.abs(tr.curv[i]) > 1 / 300) continue;
-        const Wl = side > 0 ? tr.wallR[i] : tr.wallL[i], p = trackPoint(tr, i, (env === 'coast' ? Wl - 2.5 : Wl + 0.5) * side);
+        const Wl = side > 0 ? tr.wallR[i] : tr.wallL[i], p = trackPoint(tr, i, (env === 'coast' || env === 'ring' ? Wl - 2.5 : Wl + 0.5) * side);
         const it = { x: p.x, y: p.y, z: p.z, rot: Math.atan2(-tr.tx[i], -tr.tz[i]) - side * 0.25 }; items[n - 1].push(it); posts.push({ x: p.x, y: p.y, z: p.z, rot: it.rot, sy: 1.0 });
       }
     }
@@ -2477,13 +2552,18 @@ function buildRoadside(tr, group) {
 function buildProps(tr) {
   const group = new THREE.Group(), env = tr.def.env;
   if (env === 'coast') { buildFence(tr, group); buildBanners(tr, group); buildGrandstand(tr, 1, group); }
+  if (env === 'ring') {   // main-straight grandstands as one long run, plus one on the back straight
+    buildFence(tr, group); buildBanners(tr, group); buildGrandstand(tr, 1, group); buildGrandstand(tr, 1, group, 75);
+    const st = longestStraight(tr);   // back-straight grandstand and bridge go on the longest straight after the main one
+    if (st && st.lenM > 300) { const off = Math.round(80 / tr.ds); buildGrandstand(tr, -1, group, ((st.mid - off + tr.N) % tr.N) * tr.ds); buildBridge(tr, group, (st.mid + off) % tr.N); }
+  }
   if (env === 'alpine') buildGrandstand(tr, -1, group);
   buildRoadside(tr, group);
   return group;
 }
 
 /* ---------- grass field: GPU-placed clumps that follow the camera ---------- */
-const GRASS_TINT = { coast: [1.0, 0.86, 0.55], alpine: [0.78, 0.98, 0.62], canyon: [1.05, 0.8, 0.48] };
+const GRASS_TINT = { ring: [0.84, 1.0, 0.64], coast: [1.0, 0.86, 0.55], alpine: [0.78, 0.98, 0.62], canyon: [1.05, 0.8, 0.48] };
 const GRASS_VS = `{
   vec2 wc = uGO + iOff.xy;
   vec2 ci = floor(wc / uCell + 0.5);
@@ -2506,7 +2586,7 @@ class GrassField {
   constructor(tr, env, R) {
     const W = tr.tW, H = tr.tH, C = tr.tC, hgt = tr.theight, eg = tr.eGrid, gg = tr.gGrid, hd = new Uint16Array(W * H), md = new Uint8Array(W * H);
     for (let k = 0; k < W * H; k++) hd[k] = THREE.DataUtils.toHalfFloat(hgt[k]);
-    const eMin = env === 'alpine' ? 2.6 : env === 'coast' ? 7.6 : 3.2;
+    const eMin = env === 'alpine' ? 2.6 : env === 'coast' ? 7.6 : env === 'ring' ? 12.5 : 3.2;
     for (let iz = 1; iz < H - 1; iz++) for (let ix = 1; ix < W - 1; ix++) {
       const k = iz * W + ix, h = hgt[k], sl = Math.hypot(hgt[k + 1] - hgt[k - 1], hgt[k + W] - hgt[k - W]) / (2 * C);
       let d = 1 - smoothstep(0.32, 0.55, sl);
@@ -2549,6 +2629,35 @@ class GrassField {
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true;
   }
   update(cam) { const c = this.cell; this.uGO.value.set(Math.round(cam.position.x / c) * c, Math.round(cam.position.z / c) * c); }
+}
+
+/* sponsor footbridge across the track: concrete deck on two pylons, banners on both faces */
+function buildBridge(tr, group, i) {
+  const wl = tr.wallL[i] + 2.5, wr = tr.wallR[i] + 2.5, span = wl + wr, y0 = tr.ground(tr.px[i], tr.pz[i], i, {}).y, H = 7.6;
+  const mx = tr.px[i] + tr.rx[i] * (wr - wl) / 2, mz = tr.pz[i] + tr.rz[i] * (wr - wl) / 2, yaw = Math.atan2(-tr.rz[i], tr.rx[i]);
+  const conc = propMat({ color: new THREE.Color(0.42, 0.42, 0.40), roughness: 0.85 }, 'bridgeConc');
+  const tex = canvasTex(1024, 96, (g, w, h) => { g.fillStyle = '#0d1b3a'; g.fillRect(0, 0, w, h); g.fillStyle = '#f4f4f0'; g.font = 'bold 58px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('HALVARD  \u00b7  LUMEN RING  \u00b7  MOREAU', w / 2, h / 2 + 2, w - 40); g.fillStyle = '#c8231b'; g.fillRect(0, 0, w, 7); g.fillRect(0, h - 7, w, 7); });
+  const ban = propMat({ map: tex, roughness: 0.6 }, 'bridgeBanner'), root = new THREE.Group(); root.position.set(mx, y0, mz); root.rotation.y = yaw;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(span + 2, 1.3, 3.2), conc); deck.position.y = H + 0.65; root.add(deck);
+  for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.4, H, 3.2), conc); p.position.set(sx * (span / 2 + 0.3), H / 2, 0); root.add(p); }
+  for (const sz of [-1, 1]) { const b = new THREE.Mesh(new THREE.PlaneGeometry(span * 0.82, 1.05), ban); b.position.set(0, H + 0.65, sz * 1.62); if (sz < 0) b.rotation.y = Math.PI; root.add(b); }
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(span + 2, 1.1, 0.08), propMat({ color: new THREE.Color(0.2, 0.21, 0.22), metalness: 0.6, roughness: 0.5 }, 'bridgeRail'));
+  for (const sz of [-1, 1]) { const r = rail.clone(); r.position.set(0, H + 1.85, sz * 1.5); root.add(r); }
+  root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); group.add(root); return root;
+}
+
+/* middle of the longest near-straight run that does not contain the start line */
+function longestStraight(tr) {
+  const N = tr.N, low = i => Math.abs(tr.curv[i]) < 1 / 700; let i0 = -1, best = null, start = -1, len = 0;
+  for (let i = 0; i < N; i++) if (!low(i)) { i0 = i; break; }
+  if (i0 < 0) return null;
+  for (let c = 1; c <= N; c++) {
+    const i = (i0 + c) % N;
+    if (low(i)) { if (start < 0) { start = i; len = 0; } len++; }
+    else if (start >= 0) { const has0 = start === 0 || start + len > N; if (!has0 && (!best || len > best.len)) best = { start, len }; start = -1; }
+  }
+  return best ? { mid: (best.start + Math.floor(best.len / 2)) % N, lenM: best.len * tr.ds } : null;
 }
 
 /* ==== MODULE: coast scenery (Porto Lumen) ==== */
@@ -2634,8 +2743,8 @@ function planCoast(tr) {
   }
   for (let z = bb.minz - 700; z < bb.maxz + 950; z += SP) for (let x = bb.minx - 950; x < bb.maxx + 950; x += SP) {
     const px = x + (rnd() - 0.5) * SP * 0.5, pz = z + (rnd() - 0.5) * SP * 0.5, r1 = rnd(), r2 = rnd(), r3 = rnd(), r4 = rnd(), r5 = rnd();
-    let dens = 0.012, tall = 0;
-    for (const c of clusters) { const d = Math.hypot(px - c.x, pz - c.z) / c.r; if (d < 1.6) { const w = Math.exp(-d * d * 2.2) * c.k * 0.85; if (w > dens) { dens = w; tall = c.tall; } } }
+    let dens = 0.005, tall = 0;   // fewer isolated houses: compact villages with a clear edge
+    for (const c of clusters) { const d = Math.hypot(px - c.x, pz - c.z) / c.r; if (d < 1.15) dens = 0; }   // towns are laid out as street rows (planTownRows)
     dens *= 0.6 + 0.8 * Math.max(0, nz.noise(px / 90 + 7, pz / 90 - 3) + 0.5);
     if (r1 > dens || grid.has(key(px, pz))) continue;
     const bf = tr.baseAt(px, pz); if (bf.d < 75) continue;
@@ -2649,6 +2758,7 @@ function planCoast(tr) {
     const yb = hmin - 1.5;
     items.push({ x: px, z: pz, yb, w, d, h: h0 + H - yb, bury: h0 - yb, yaw, flat: rnd() < (tall ? 0.55 : 0.22), pal: rnd(), seed: rnd(), style: tall && floors > 3 ? 1 : 0 });
   }
+  planTownRows(tr, rnd, clusters, items, mark);
   // pit building along the main straight, sea side
   const L = tr.length, sA = L - 225, sB = L - 60, im = Math.floor((sA + sB) / 2 / tr.ds) % tr.N, side = -1, Wl = tr.wallL[im];
   const pc = trackPoint(tr, im, (Wl + 13) * side), pyaw = Math.atan2(tr.tx[im], tr.tz[im]);
@@ -2657,7 +2767,8 @@ function planCoast(tr) {
   for (const b of items) mark(b.x, b.z, Math.max(b.w, b.d) * 0.62 + 2);
   for (let k = -0.5; k <= 0.5; k += 0.05) mark(pit.x + tr.tx[im] * k * pit.len, pit.z + tr.tz[im] * k * pit.len, 13);
   for (let z = harbZ - 330; z < harbZ + 20; z += 10) for (let x = harbX - 30; x < harbX + 360; x += 10) mark(x, z, 6);
-  return { items, pit, park, harbX, harbZ, exclude: (x, z) => grid.has(Math.floor(x / C) * 100003 + Math.floor(z / C)) };
+  tr.coastItems = items;
+  return { items, pit, park, harbX, harbZ, clusters, exclude: (x, z) => grid.has(Math.floor(x / C) * 100003 + Math.floor(z / C)) };
 }
 
 function yachtHullGeo() {
@@ -2681,8 +2792,7 @@ function buildCoastScenery(tr, plan) {
   roofs.forEach((b, k) => rAttr.set([b.pal, 0, 0, b.seed], k * 4));
   const bg = box.clone(); bg.setAttribute('iBld', new THREE.InstancedBufferAttribute(bAttr, 4));
   const rg = roof.clone(); rg.setAttribute('iBld', new THREE.InstancedBufferAttribute(rAttr, 4));
-  instGroup(group, bg, bldMaterial(BLD_FMAP, 'bld'), B.map(b => ({ x: b.x, y: b.yb, z: b.z, rot: b.yaw, sx: b.w, sy: b.h, sz: b.d })));
-  instGroup(group, rg, bldMaterial(ROOF_FMAP, 'roof'), roofs.map(b => ({ x: b.x, y: b.yb + b.h, z: b.z, rot: b.yaw, sx: b.w * 1.04, sy: Math.min(b.w, b.d) * 0.27, sz: b.d * 1.04 })));
+  if (!plan.ring) group.userData.village = buildVillage(tr, plan, group);   // real architecture (07e-village.js)
   /* pit building with glass control tower and floodlights along the straight */
   const P = plan.pit, pAttr = new Float32Array([0.95, 1.5, 2, 0.3, 0.95, 1.5, 0, 0.6]);
   const pg = box.clone(); pg.setAttribute('iBld', new THREE.InstancedBufferAttribute(pAttr, 4));
@@ -2693,12 +2803,13 @@ function buildCoastScenery(tr, plan) {
   const steel = propMat({ color: new THREE.Color(0.45, 0.47, 0.5), metalness: 0.7, roughness: 0.4 }, 'csteel');
   const canopy = new THREE.Mesh(new THREE.BoxGeometry(P.len + 4, 0.35, 6), steel); canopy.position.set(P.x - tr.rx[P.im] * -1 * 9.5 * 0 + tr.rx[P.im] * (P.depth / 2 + 2.5), P.y + 6.2, P.z + tr.rz[P.im] * (P.depth / 2 + 2.5)); canopy.rotation.y = pr; canopy.castShadow = true; group.add(canopy);
   const poles = [], heads = [];
-  for (let s = tr.length - 420; s < tr.length + 380; s += 46) for (const side of [-1, 1]) {
+  if (!plan.ring) for (let s = tr.length - 420; s < tr.length + 380; s += 46) for (const side of [-1, 1]) {
     const i = wrapIdx(Math.floor(s / tr.ds), tr.N), Wl = side > 0 ? tr.wallR[i] : tr.wallL[i], p = trackPoint(tr, i, (Wl + 2.2) * side);
     poles.push({ x: p.x, y: p.y, z: p.z }); heads.push({ x: p.x - tr.rx[i] * side * 0.8, y: p.y + 17.5, z: p.z - tr.rz[i] * side * 0.8, rot: Math.atan2(tr.tx[i], tr.tz[i]) });
   }
   instGroup(group, new THREE.CylinderGeometry(0.16, 0.24, 18, 8).translate(0, 9, 0), steel, poles);
   instGroup(group, new THREE.BoxGeometry(3.2, 1.1, 0.5), propMat({ color: new THREE.Color(0.1, 0.1, 0.11), emissive: new THREE.Color(1.0, 0.95, 0.85), emissiveIntensity: 0.15, roughness: 0.5 }, 'flood'), heads);
+  if (plan.ring) { group.userData.buildings = 0; group.userData.parked = 0; return group; }
   /* harbour: rubble-mound breakwater, boulders, lighthouse, marina jetties and moored yachts */
   const hx = plan.harbX, hz = plan.harbZ, path = [[hx, hz + 14], [hx, hz - 215], [hx + 55, hz - 285], [hx + 305, hz - 292]], pts = [];
   for (let k = 0; k < path.length - 1; k++) { const a = path[k], b = path[k + 1], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4); for (let j = 0; j < n; j++) pts.push([lerp(a[0], b[0], j / n), lerp(a[1], b[1], j / n)]); }
@@ -2751,6 +2862,564 @@ function buildCoastScenery(tr, plan) {
   instGroup(group, new THREE.BoxGeometry(1.62, 0.55, 2.3).translate(0, 1.13, -0.2), propMat({ color: new THREE.Color(0.02, 0.025, 0.03), roughness: 0.1 }, 'pglass'), PK.map(p => ({ x: p.x, y: p.y, z: p.z, rot: p.rot })));
   group.userData.buildings = B.length; group.userData.parked = PK.length;
   return group;
+}
+
+/* grand prix ring: only the pit complex along the main straight; trees kept clear of it */
+function planRing(tr) {
+  const C = 10, grid = new Set(), mark = (x, z, r) => { for (let a = Math.floor((x - r) / C); a <= Math.floor((x + r) / C); a++) for (let b = Math.floor((z - r) / C); b <= Math.floor((z + r) / C); b++) grid.add(a * 100003 + b); };
+  const L = tr.length, sA = L - 225, sB = L - 60, im = Math.floor((sA + sB) / 2 / tr.ds) % tr.N, Wl = tr.wallL[im];
+  const pc = trackPoint(tr, im, -(Wl + 13)), pit = { x: pc.x, z: pc.z, y: pc.y, len: sB - sA, depth: 15, yaw: Math.atan2(tr.tx[im], tr.tz[im]), im };
+  for (let k = -0.6; k <= 0.6; k += 0.05) mark(pit.x + tr.tx[im] * k * pit.len, pit.z + tr.tz[im] * k * pit.len, 22);
+  tr.coastItems = [];
+  return { ring: true, items: [], pit, park: [], harbX: 0, harbZ: 0, clusters: [], exclude: (x, z) => grid.has(Math.floor(x / C) * 100003 + Math.floor(z / C)) };
+}
+
+/* ---------- F1 trackside dressing and car reflections ----------
+   TecPro energy-absorbing blocks line the outside wall through every corner, marshal posts stand
+   behind the walls, and reflection probes capture the real surroundings (stands, town, trees,
+   fences) so car paint and glass reflect the circuit instead of only the sky.
+   Everything here is built once at load: one instanced draw per object type, no per-frame cost
+   apart from picking each car's nearest probe a few times a second. */
+const TS_STYLE = { ring: [0xc8231b, 0xeeeeea], coast: [0xc8231b, 0xeeeeea], alpine: [0x1d4bb0, 0xeeeeea], canyon: [0xe0a812, 0x18181b] };
+
+function tsPoint(tr, i, lat, out) {
+  const x = tr.px[i] + tr.rx[i] * lat, z = tr.pz[i] + tr.rz[i] * lat, g = tr.ground(x, z, i, out);
+  return [x, g.y, z];
+}
+const tsYaw = (tr, i) => Math.atan2(tr.rx[i], tr.rz[i]);   // local x runs along the track (r = right vector)
+
+function buildTrackside(tr, env, group) {
+  const N = tr.N, cols = TS_STYLE[env] || TS_STYLE.coast, out = {}, tec = [], posts = [];
+  const step = Math.max(1, Math.round(1.18 / tr.ds));
+  // TecPro: outside of each corner (the side with the wider wall offset), from turn-in to exit
+  for (let i = 0; i < N; i += step) {
+    const c = tr.curbL[i] || tr.curbR[i]; if (c <= 0.05) continue;
+    const right = tr.wallR[i] > tr.wallL[i] + 0.05, wall = right ? tr.wallR[i] : tr.wallL[i];
+    const p = tsPoint(tr, i, (right ? 1 : -1) * (wall - 0.72), out);
+    tec.push([p[0], p[1], p[2], tsYaw(tr, i)]);
+  }
+  // marshal posts: roughly every 280 m, behind the outside wall (or the right wall on straights)
+  const every = Math.max(1, Math.round(280 / tr.ds));
+  for (let i = Math.round(every / 2); i < N; i += every) {
+    const right = tr.wallR[i] >= tr.wallL[i], wall = right ? tr.wallR[i] : tr.wallL[i];
+    const p = tsPoint(tr, i, (right ? 1 : -1) * (wall + 2.4), out);
+    posts.push([p[0], p[1], p[2], tsYaw(tr, i)]);
+  }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const place = (mesh, list, yOff) => { list.forEach((a, k) => { v.set(a[0], a[1] + (yOff || 0), a[2]); q.setFromAxisAngle(up, a[3]); m4.compose(v, q, s); mesh.setMatrixAt(k, m4); }); mesh.instanceMatrix.needsUpdate = true; mesh.frustumCulled = false; };   // instances span the whole circuit
+  if (tec.length) {
+    const g = new THREE.BoxGeometry(1.12, 0.94, 0.98, 1, 1, 1); g.translate(0, 0.47, 0);
+    const mat = patchMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0 }), { key: 'tecpro' });
+    const mesh = new THREE.InstancedMesh(g, mat, tec.length), cA = new THREE.Color(cols[0]), cB = new THREE.Color(cols[1]);
+    place(mesh, tec); tec.forEach((a, k) => mesh.setColorAt(k, (k >> 1) % 2 ? cB : cA));   // pairs of blocks, alternating colours
+    mesh.castShadow = true; mesh.receiveShadow = true; mesh.name = 'tecpro'; group.add(mesh);
+  }
+  if (posts.length) {
+    const cab = new THREE.BoxGeometry(1.7, 2.1, 1.5); cab.translate(0, 1.05, 0);
+    const roof = new THREE.BoxGeometry(2.1, 0.12, 1.9); roof.translate(0, 2.16, 0);
+    const mCab = patchMat(new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 0.8 }), { key: 'marshalcab' });
+    const mRoof = patchMat(new THREE.MeshStandardMaterial({ color: 0xff6a12, roughness: 0.55 }), { key: 'marshalroof' });
+    const a = new THREE.InstancedMesh(cab, mCab, posts.length), b = new THREE.InstancedMesh(roof, mRoof, posts.length);
+    place(a, posts); place(b, posts); for (const m of [a, b]) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
+  }
+  return { tecpro: tec.length, posts: posts.length };
+}
+
+/* Reflection probes: render the finished world (no cars) into a cube map at points around the lap */
+async function buildProbes(renderer, scene, tr, keep, Q) {
+  const hq = (Q && Q.shadow || 0) >= 2048, count = hq ? 5 : 3, size = hq ? 256 : 128;
+  const pm = new THREE.PMREMGenerator(renderer), rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+  const cam = new THREE.CubeCamera(0.5, 6500, rt), out = {}, probes = [], hidden = [], sm = renderer.shadowMap, au = sm.autoUpdate;
+  // clamp pass: sun glints on glossy surfaces can exceed the half-float range; limit them before blurring
+  const rt2 = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false }), cam2 = new THREE.CubeCamera(0.1, 10, rt2), cs = new THREE.Scene();
+  const clampMat = new THREE.ShaderMaterial({ uniforms: { tCube: { value: rt.texture } }, side: THREE.BackSide, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform samplerCube tCube; varying vec3 vDir; void main(){ vec3 c = textureCube(tCube, normalize(vDir)).rgb; c = min(max(c, vec3(0.0)), vec3(300.0)); gl_FragColor = vec4(c, 1.0); }' });
+  cs.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), clampMat));
+  for (const o of scene.children) if (o !== keep && !o.isLight && o.visible) { o.visible = false; hidden.push(o); }   // capture the world only
+  sm.autoUpdate = false;
+  try {
+    for (let k = 0; k < count; k++) {
+      const i = Math.floor((k + 0.25) / count * tr.N) % tr.N, g = tr.ground(tr.px[i], tr.pz[i], i, out);
+      cam.position.set(tr.px[i], g.y + 0.9, tr.pz[i]); cam.update(renderer, scene); cam2.update(renderer, cs);
+      const env = pm.fromCubemap(rt2.texture); probes.push({ x: tr.px[i], z: tr.pz[i], tex: env.texture, rt: env });
+      await tick();
+    }
+  } catch (e) { console.warn('reflection probes skipped', e); }
+  finally { sm.autoUpdate = au; for (const o of hidden) o.visible = true; pm.dispose(); rt.dispose(); rt2.dispose(); clampMat.dispose(); }
+  return probes;
+}
+
+function tsCollectStd(root) { const s = new Set(); root.traverse(o => { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (m && m.isMeshStandardMaterial) s.add(m); }); return [...s]; }
+
+/* each car reflects its nearest probe; re-checked about three times a second per car */
+function updateCarProbes(cars, probes, frame) {
+  if (!probes || !probes.length || !cars) return;
+  for (let k = 0; k < cars.length; k++) {
+    const c = cars[k]; if (!c || !c.model || !c.v || !c.model.group) continue;
+    if (c.model._probe && (frame + k) % 20 !== 0) continue;
+    let best = null, bd = Infinity;
+    for (const p of probes) { const dx = c.v.pos[0] - p.x, dz = c.v.pos[2] - p.z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = p; } }
+    if (best && c.model._probe !== best) { c.model._probe = best; for (const m of tsCollectStd(c.model.group)) m.envMap = best.tex; }
+  }
+}
+
+/* ==== MODULE: village architecture (Porto Lumen) ====
+   Ligurian / Amalfi-coast houses built as real architecture: thick walls with recessed windows,
+   painted surrounds, louvred shutters, stone sills, balconies with iron railings, wooden doors,
+   overhanging terracotta or slate roofs with fascias, soffits and chimneys, flat roof terraces,
+   terraced rows of attached houses of different heights and colours, rear annexes and bell towers.
+   Near the track every house is built in full; on the far hills a light version keeps the
+   silhouette. Houses are merged into blocks so whole blocks are skipped when off screen, and only
+   near blocks cast shadows. One material (one shader program) draws all of it. */
+const VIL_FMAP = `
+float vlPart = floor(vP.x + 0.5), vlPal = vP.y, vlSeed = vP.z;
+float vlFade = clamp(1.0 - length(fwidth(vQ)) * 2.5, 0.0, 1.0);
+float vlAo = vlPart > 11.5 && vlPart < 12.5 ? mix(0.62, 1.0, smoothstep(0.0, 0.7, vQ.y)) : vP.w;
+vec4 vn1 = texture2D(uNoise, vWPos.xz * 0.043 + vec2(vWPos.y * 0.031, vlSeed * 7.0));
+vec4 vn2 = texture2D(uNoise, vec2(vWPos.x + vWPos.z, vWPos.y) * 0.19 + vlSeed * 3.0);
+vec3 vlWall = vlPal < 0.12 ? vec3(0.60, 0.36, 0.095) : vlPal < 0.24 ? vec3(0.78, 0.60, 0.26) : vlPal < 0.36 ? vec3(0.66, 0.31, 0.21) : vlPal < 0.45 ? vec3(0.46, 0.13, 0.065)
+  : vlPal < 0.58 ? vec3(0.75, 0.65, 0.48) : vlPal < 0.70 ? vec3(0.79, 0.77, 0.71) : vlPal < 0.81 ? vec3(0.73, 0.37, 0.14) : vlPal < 0.91 ? vec3(0.73, 0.44, 0.37) : vec3(0.55, 0.50, 0.42);
+vlWall *= 0.86 + 0.22 * vn1.r;
+float vlStreak = smoothstep(0.55, 0.85, texture2D(uNoise, vec2(dot(vWPos.xz, vec2(0.71)) * 0.8 + vlSeed, vWPos.y * 0.02)).g);
+vlWall *= 1.0 - 0.16 * vlStreak;
+float vlPeel = smoothstep(0.70, 0.73, vn2.a) * (1.0 - step(0.5, vlPart)) * vlFade;
+vlWall = mix(vlWall, vec3(0.40, 0.37, 0.32) * (0.8 + 0.3 * vn2.r), vlPeel * 0.75);
+vlWall *= mix(0.70, 1.0, vlAo);
+float vlSc = fract(vlSeed * 7.13);
+vec3 vlShut = vlSc < 0.45 ? vec3(0.022, 0.085, 0.042) : vlSc < 0.65 ? vec3(0.010, 0.045, 0.022) : vlSc < 0.8 ? vec3(0.07, 0.035, 0.016) : vlSc < 0.92 ? vec3(0.045, 0.075, 0.10) : vec3(0.42, 0.42, 0.40);
+vec3 vlCol = vlWall; float vlRough = 0.9;
+if (vlPart < 0.5) { }
+else if (vlPart < 1.5) {
+  float fw = 0.075;
+  float frame = 1.0 - step(fw, vQ.x) * step(vQ.x, 1.0 - fw) * step(fw * 0.8, vQ.y) * step(vQ.y, 1.0 - fw * 0.8);
+  frame = max(frame, 1.0 - step(0.022, abs(vQ.x - 0.5)));
+  frame = max(frame, 1.0 - step(0.02, abs(vQ.y - 0.74)));
+  frame *= vlFade;
+  float h = fract(sin(dot(floor(vWPos.xz * 1.3) + floor(vWPos.y / 3.0), vec2(12.9898, 78.233))) * 43758.5453);
+  vec3 inside = h < 0.45 ? vec3(0.010, 0.010, 0.012) : h < 0.78 ? vec3(0.20, 0.17, 0.12) * (0.75 + 0.25 * sin(vQ.x * 60.0)) : vec3(0.05, 0.035, 0.025);
+  vec3 frC = fract(vlSeed * 3.1) < 0.6 ? vec3(0.70, 0.69, 0.65) : vec3(0.09, 0.05, 0.025);
+  vlCol = mix(inside, frC, frame); vlRough = mix(0.05, 0.6, frame);
+}
+else if (vlPart < 3.5) {
+  float sl = fract(vQ.y * 15.0), lv = mix(0.9, 0.7 + 0.4 * smoothstep(0.15, 0.55, sl) * (1.0 - smoothstep(0.8, 1.0, sl)), vlFade);
+  float rim = (1.0 - step(0.07, vQ.x) * step(vQ.x, 0.93) * step(0.05, vQ.y) * step(vQ.y, 0.95)) * vlFade;
+  vlCol = vlShut * mix(lv, 1.15, rim) * (0.85 + 0.25 * vn1.g); vlRough = 0.62;
+}
+else if (vlPart < 4.5) { vlCol = mix(vlWall * 1.18, vec3(0.70, 0.68, 0.62), 0.55) * (0.9 + 0.15 * vn2.g); vlRough = 0.8; }
+else if (vlPart < 5.5) {
+  vec2 cell = floor(vec2(vQ.x / 0.22, vQ.y / 0.34));
+  float th = fract(sin(dot(cell + vlSeed * 31.0, vec2(12.9898, 78.233))) * 43758.5453);
+  if (fract(vlSeed * 5.71) < 0.3) {
+    vec2 sc2 = vec2(vQ.x / 0.42 + 0.5 * mod(floor(vQ.y / 0.3), 2.0), vQ.y / 0.3), sf = fract(sc2);
+    float sh2 = fract(sin(dot(floor(sc2), vec2(41.3, 289.1))) * 9631.7);
+    vlCol = vec3(0.075, 0.08, 0.088) * mix(1.0, (0.78 + 0.4 * sh2) * (1.0 - 0.45 * smoothstep(0.86, 1.0, sf.y)) * (1.0 - 0.3 * (1.0 - step(0.04, sf.x))), vlFade); vlRough = 0.55;
+  } else {
+    float ch = abs(fract(vQ.x / 0.22) - 0.5) * 2.0, row = fract(vQ.y / 0.34);
+    vlCol = vec3(0.37, 0.115, 0.048) * mix(0.88, (0.72 + 0.5 * th) * (0.62 + 0.5 * (1.0 - ch * ch)) * (1.0 - 0.38 * smoothstep(0.82, 1.0, row)), vlFade);
+    vlCol = mix(vlCol, vec3(0.16, 0.14, 0.10), smoothstep(0.6, 0.9, vn1.b) * 0.45); vlRough = 0.78;
+  }
+}
+else if (vlPart < 6.5) { vlCol = vec3(0.44, 0.42, 0.39) * (0.8 + 0.3 * vn2.b) * mix(0.75, 1.0, vlAo); vlRough = 0.85; }
+else if (vlPart < 7.5) {
+  float bar = 1.0 - step(0.018, abs(fract(vQ.x / 0.13) - 0.5) * 0.13);
+  float rail = step(0.94, vQ.y) + (1.0 - step(0.05, vQ.y)) + (1.0 - step(0.02, abs(vQ.y - 0.12)));
+  if (max(bar, rail) < 0.5) discard;
+  vlCol = vec3(0.018, 0.018, 0.02); vlRough = 0.45;
+}
+else if (vlPart < 8.5) {
+  float pk = floor(vQ.x * 7.0), ph = fract(sin(pk * 12.9898 + vlSeed * 78.2) * 43758.5453);
+  vlCol = (fract(vlSeed * 9.7) < 0.5 ? vec3(0.085, 0.042, 0.018) : vlShut * 1.1) * mix(1.0, (0.82 + 0.3 * ph) * (1.0 - 0.35 * (1.0 - step(0.06, fract(vQ.x * 7.0)))), vlFade); vlRough = 0.7;
+}
+else if (vlPart < 9.5) { vlCol = vec3(0.30, 0.29, 0.27) * (0.75 + 0.4 * vn2.b) * mix(0.75, 1.0, vlAo); vlRough = 0.92; }
+else if (vlPart < 10.5) { vlCol = vlWall * 0.62; vlRough = 0.9; }
+else if (vlPart < 11.5) { vec2 tc = fract(vWPos.xz / 0.33); vlCol = vec3(0.40, 0.17, 0.09) * (0.8 + 0.3 * vn2.g) * mix(1.0, 1.0 - 0.3 * (1.0 - step(0.05, min(tc.x, tc.y))), vlFade); vlRough = 0.75; }
+else if (vlPart > 12.5) {
+  vec2 sp = vQ / 0.55, sf = fract(sp + vec2(0.5 * mod(floor(sp.y), 2.0), 0.0)); float jt = 1.0 - smoothstep(0.03, 0.09, min(min(sf.x, 1.0 - sf.x), min(sf.y, 1.0 - sf.y)));
+  vlCol = vec3(0.26, 0.245, 0.22) * (0.75 + 0.4 * vn2.b) * (1.0 - 0.35 * jt * vlFade); vlRough = 0.82;
+}
+else {
+  float fl = vQ.y / 3.05, fy = fract(fl), fi = floor(fl), bx = vQ.x / 2.8, fx = fract(bx);
+  float rows = step(0.0, fl) * step(fi, vP.w - 0.5);
+  float win = smoothstep(0.30, 0.34, fx) * (1.0 - smoothstep(0.66, 0.70, fx)) * smoothstep(0.30, 0.34, fy) * (1.0 - smoothstep(0.80, 0.84, fy)) * rows;
+  float sh = (smoothstep(0.17, 0.2, fx) * (1.0 - smoothstep(0.30, 0.32, fx)) + smoothstep(0.68, 0.7, fx) * (1.0 - smoothstep(0.81, 0.84, fx))) * smoothstep(0.30, 0.34, fy) * (1.0 - smoothstep(0.80, 0.84, fy)) * rows;
+  float hsh = fract(sin(dot(vec2(fi, floor(bx)) + vlSeed * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
+  vlCol = mix(vlCol, vlShut, sh * step(0.3, fract(vlSeed * 5.3)));
+  vlCol = mix(vlCol, hsh < 0.3 ? vlShut : vec3(0.015, 0.016, 0.018), win); vlRough = mix(0.9, 0.3, win);
+}
+diffuseColor.rgb = vlCol;
+`;
+const VIL_FNORMAL = `
+if (vlPart > 4.5 && vlPart < 5.5 && fract(vlSeed * 5.71) >= 0.3 && vlFade > 0.01) {
+  vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); vec2 dqx = dFdx(vQ), dqy = dFdy(vQ);
+  float det = dqx.x * dqy.y - dqx.y * dqy.x;
+  if (abs(det) > 1e-9) { vec3 T = normalize((dpx * dqy.y - dpy * dqx.y) / det); float ph = fract(vQ.x / 0.22); normal = normalize(normal - T * cos(ph * 6.2831853) * 0.45 * vlFade); }
+}`;
+let VIL_MAT = null;
+function villageMaterial() {
+  if (VIL_MAT) return VIL_MAT;
+  VIL_MAT = patchMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 }), {
+    key: 'village', vHead: 'attribute vec4 aP; attribute vec2 aQ; varying vec4 vP; varying vec2 vQ;', vMain: 'vP = aP; vQ = aQ;',
+    fHead: 'varying vec4 vP; varying vec2 vQ;', fMap: VIL_FMAP, fRough: 'roughnessFactor = vlRough;', fNormal: VIL_FNORMAL,
+    fEmis: 'reflectedLight.indirectDiffuse *= vlAo; reflectedLight.directDiffuse *= mix(1.0, vlAo, 0.35);'
+  });
+  return VIL_MAT;
+}
+
+/* merged geometry accumulator; faces are wound automatically to point along the given normal */
+class VGeo {
+  constructor() { this.p = []; this.n = []; this.a = []; this.q = []; this.ix = []; }
+  poly(P, N, part, pal, seed, ao, Q) {
+    const b = this.p.length / 3, n = P.length;
+    const ux = P[1][0] - P[0][0], uy = P[1][1] - P[0][1], uz = P[1][2] - P[0][2], wx = P[2][0] - P[0][0], wy = P[2][1] - P[0][1], wz = P[2][2] - P[0][2];
+    const flip = (uy * wz - uz * wy) * N[0] + (uz * wx - ux * wz) * N[1] + (ux * wy - uy * wx) * N[2] < 0;
+    for (let k = 0; k < n; k++) { const p = P[k]; this.p.push(p[0], p[1], p[2]); this.n.push(N[0], N[1], N[2]); this.a.push(part, pal, seed, Array.isArray(ao) ? ao[k] : ao); this.q.push(Q[k][0], Q[k][1]); }
+    const t = n === 4 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2];
+    for (let k = 0; k < t.length; k += 3) { if (flip) this.ix.push(b + t[k], b + t[k + 2], b + t[k + 1]); else this.ix.push(b + t[k], b + t[k + 1], b + t[k + 2]); }
+  }
+  mesh(mat, cast) {
+    if (!this.ix.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('aP', new THREE.Float32BufferAttribute(this.a, 4)); g.setAttribute('aQ', new THREE.Float32BufferAttribute(this.q, 2));
+    g.setIndex(this.ix); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, mat); m.castShadow = !!cast; m.receiveShadow = true; m.name = 'village'; return m;
+  }
+}
+const Q01 = [[0, 0], [1, 0], [1, 1], [0, 1]];
+function vXf(x, y, z, yaw) { const c = Math.cos(yaw), s = Math.sin(yaw); return { P: (lx, ly, lz) => [x + lx * c + lz * s, y + ly, z - lx * s + lz * c], N: (nx, ny, nz) => [nx * c + nz * s, ny, -nx * s + nz * c] }; }
+const vLP = (w, u, v, d) => [w.ox + w.ux * u - w.nx * d, v, w.oz + w.uz * u - w.nz * d];   // d > 0 goes into the wall, d < 0 stands out of it
+function vAo(v, gl, H) { const g = v - gl; return g < 0.7 ? 0.58 + 0.42 * clamp(g / 0.7, 0, 1) : H - v < 0.45 ? 0.84 : 1; }
+
+/* window, door and balcony openings for one wall */
+function vOpenings(w, B) {
+  const L = w.L, out = []; if (L < 2.6) return out;
+  const nb = Math.max(1, Math.floor((L - 0.9) / 2.75)), bw = (L - 0.8) / nb, rnd = B.rnd;
+  for (let f = 0; f < B.F; f++) {
+    const fb = B.gl + (f === 0 ? 0 : 3.3 + (f - 1) * 3.0);
+    for (let k = 0; k < nb; k++) {
+      const uc = 0.4 + bw * (k + 0.5), r = rnd(), sh = !B.shutters ? 'none' : rnd() < 0.7 ? 'open' : 'closed';
+      if (f === 0) {
+        if (w.kind === 'front' && k === Math.floor(nb / 2)) out.push({ u0: uc - 0.6, u1: uc + 0.6, v0: fb + 0.02, v1: fb + 2.35, type: 'door', sh: 'none' });
+        else if (r < (w.kind === 'side' ? 0.45 : 0.75)) out.push({ u0: uc - 0.46, u1: uc + 0.46, v0: fb + 1.05, v1: fb + 2.25, type: 'win', sh });
+      } else if (B.bal === f && w.kind === 'front') out.push({ u0: uc - 0.55, u1: uc + 0.55, v0: fb + 0.03, v1: fb + 2.3, type: 'bal', sh: B.shutters ? 'open' : 'none' });
+      else if (w.kind !== 'side' || r < 0.65) out.push({ u0: uc - 0.5, u1: uc + 0.5, v0: fb + 0.9, v1: fb + 2.45, type: 'win', sh });
+    }
+  }
+  return out;
+}
+
+/* wall face with real holes for the openings: horizontal bands, solid spans between holes */
+function vWallSurface(G, X, w, holes, B, vStart) {
+  const H = w.H, br = [vStart, H]; for (const h of holes) br.push(h.v0, h.v1);
+  const vs = [...new Set(br.filter(v => v >= vStart - 1e-6 && v <= H + 1e-6).map(v => Math.round(v * 1000) / 1000))].sort((a, b) => a - b);
+  const N = X.N(w.nx, 0, w.nz);
+  for (let j = 0; j < vs.length - 1; j++) {
+    const va = vs[j], vb = vs[j + 1]; if (vb - va < 1e-3) continue;
+    const cut = holes.filter(h => h.v0 <= va + 1e-4 && h.v1 >= vb - 1e-4).sort((a, b) => a.u0 - b.u0);
+    let u = 0; const spans = [];
+    for (const h of cut) { if (h.u0 > u + 1e-3) spans.push([u, h.u0]); u = Math.max(u, h.u1); }
+    if (w.L > u + 1e-3) spans.push([u, w.L]);
+    const aa = vAo(va, B.gl, H), ab = vAo(vb, B.gl, H);
+    for (const [ua, ub] of spans) G.poly([X.P(...vLP(w, ua, va, 0)), X.P(...vLP(w, ub, va, 0)), X.P(...vLP(w, ub, vb, 0)), X.P(...vLP(w, ua, vb, 0))], N, 0, B.pal, B.seed, [aa, aa, ab, ab], [[ua, va], [ub, va], [ub, vb], [ua, vb]]);
+  }
+}
+
+/* one opening: reveals into the thick wall, glass, shutters or door, sill, painted surround, balcony */
+function vOpening(G, GR, X, w, o, B) {
+  const P = (u, v, d) => X.P(...vLP(w, u, v, d)), No = X.N(w.nx, 0, w.nz), Nu = X.N(w.ux, 0, w.uz), Nb = [-Nu[0], 0, -Nu[2]];
+  const D = o.type === 'door' ? 0.2 : 0.27, { u0, u1, v0, v1 } = o, pal = B.pal, seed = B.seed, dark = o.type === 'door' ? 0.7 : 0.55;
+  G.poly([P(u0, v0, 0), P(u0, v0, D), P(u0, v1, D), P(u0, v1, 0)], Nu, 0, pal, seed, [0.85, dark, dark, 0.85], Q01);
+  G.poly([P(u1, v0, D), P(u1, v0, 0), P(u1, v1, 0), P(u1, v1, D)], Nb, 0, pal, seed, [dark, 0.85, 0.85, dark], Q01);
+  G.poly([P(u0, v1, 0), P(u1, v1, 0), P(u1, v1, D), P(u0, v1, D)], [0, -1, 0], 0, pal, seed, 0.5, Q01);
+  G.poly([P(u0, v0, D), P(u1, v0, D), P(u1, v0, 0), P(u0, v0, 0)], [0, 1, 0], 4, pal, seed, 0.8, Q01);
+  const back = o.type === 'door' ? 8 : o.sh === 'closed' ? 2 : 1;
+  G.poly([P(u0, v0, D), P(u1, v0, D), P(u1, v1, D), P(u0, v1, D)], No, back, pal, seed, 0.78, Q01);
+  if (B.surround && o.type !== 'door') {
+    const e = 0.15, s = -0.012, vb0 = o.type === 'win' ? v0 - 0.12 : v0;
+    G.poly([P(u0 - e, v1, s), P(u1 + e, v1, s), P(u1 + e, v1 + 0.22, s), P(u0 - e, v1 + 0.22, s)], No, 4, pal, seed, 1, Q01);
+    G.poly([P(u0 - e, vb0, s), P(u0, vb0, s), P(u0, v1, s), P(u0 - e, v1, s)], No, 4, pal, seed, 1, Q01);
+    G.poly([P(u1, vb0, s), P(u1 + e, vb0, s), P(u1 + e, v1, s), P(u1, v1, s)], No, 4, pal, seed, 1, Q01);
+  }
+  if (o.sh === 'open') {
+    const hw = (u1 - u0) / 2, s = -0.032;
+    G.poly([P(u0 - hw, v0, s), P(u0, v0, s), P(u0, v1, s), P(u0 - hw, v1, s)], No, 3, pal, seed, 0.95, Q01);
+    G.poly([P(u1, v0, s), P(u1 + hw, v0, s), P(u1 + hw, v1, s), P(u1, v1, s)], No, 3, pal, seed, 0.95, Q01);
+  }
+  if (o.type === 'win') {
+    const a = u0 - 0.1, b = u1 + 0.1, f = -0.1;
+    G.poly([P(a, v0, 0), P(b, v0, 0), P(b, v0, f), P(a, v0, f)], [0, 1, 0], 4, pal, seed, 0.95, Q01);
+    G.poly([P(a, v0 - 0.07, f), P(b, v0 - 0.07, f), P(b, v0, f), P(a, v0, f)], No, 4, pal, seed, 0.85, Q01);
+  }
+  if (o.type === 'bal') {
+    const a = u0 - 0.45, b = u1 + 0.45, f = -0.85, t = v0 - 0.15;
+    G.poly([P(a, v0, 0), P(b, v0, 0), P(b, v0, f), P(a, v0, f)], [0, 1, 0], 6, pal, seed, 0.95, Q01);
+    G.poly([P(a, t, f), P(b, t, f), P(b, t, 0), P(a, t, 0)], [0, -1, 0], 6, pal, seed, 0.6, Q01);
+    G.poly([P(a, t, f), P(b, t, f), P(b, v0, f), P(a, v0, f)], No, 6, pal, seed, 0.9, Q01);
+    G.poly([P(a, t, 0), P(a, t, f), P(a, v0, f), P(a, v0, 0)], Nb, 6, pal, seed, 0.85, Q01);
+    G.poly([P(b, t, f), P(b, t, 0), P(b, v0, 0), P(b, v0, f)], Nu, 6, pal, seed, 0.85, Q01);
+    const r = -0.81, L = b - a - 0.06, rails = [[P(a + 0.03, v0, r), P(b - 0.03, v0, r), P(b - 0.03, v0 + 1.0, r), P(a + 0.03, v0 + 1.0, r), No, L], [P(a + 0.03, v0, 0), P(a + 0.03, v0, r), P(a + 0.03, v0 + 1.0, r), P(a + 0.03, v0 + 1.0, 0), Nb, 0.81], [P(b - 0.03, v0, r), P(b - 0.03, v0, 0), P(b - 0.03, v0 + 1.0, 0), P(b - 0.03, v0 + 1.0, r), Nu, 0.81]];
+    for (const [p0, p1, p2, p3, n, len] of rails) { const q = [[0, 0], [len, 0], [len, 1], [0, 1]]; GR.poly([p0, p1, p2, p3], n, 7, pal, seed, 1, q); GR.poly([p0, p1, p2, p3], [-n[0], -n[1], -n[2]], 7, pal, seed, 1, q); }
+  }
+}
+
+function vPlinth(G, X, w, holes, B) {
+  const v0 = B.gl - 0.3, v1 = B.gl + 0.55, N = X.N(w.nx, 0, w.nz), doors = holes.filter(h => h.type === 'door').sort((a, b) => a.u0 - b.u0);
+  let u = 0; const spans = []; for (const d of doors) { spans.push([u, d.u0]); u = d.u1; } spans.push([u, w.L]);
+  for (const [a, b] of spans) if (b - a > 0.05) G.poly([X.P(...vLP(w, a, v0, -0.035)), X.P(...vLP(w, b, v0, -0.035)), X.P(...vLP(w, b, v1, -0.035)), X.P(...vLP(w, a, v1, -0.035))], N, 9, B.pal, B.seed, [0.62, 0.62, 0.9, 0.9], [[a, v0], [b, v0], [b, v1], [a, v1]]);
+}
+
+/* far houses: one painted quad per wall (window grid in the shader); aP.w carries the floor count */
+function vFarWall(G, X, w, B, vStart) {
+  const N = X.N(w.nx, 0, w.nz), a = vStart - B.gl, b = w.H - B.gl;
+  G.poly([X.P(...vLP(w, 0, vStart, 0)), X.P(...vLP(w, w.L, vStart, 0)), X.P(...vLP(w, w.L, w.H, 0)), X.P(...vLP(w, 0, w.H, 0))], N, 12, B.pal, B.seed, vStart > B.gl ? 0 : B.F, [[0, a], [w.L, a], [w.L, b], [0, b]]);
+}
+
+/* roofs: hip, gable (ridge along the street for attached rows), flat terrace with parapet; overhang, fascia, soffit, chimneys */
+function vRoof(G, X, V, B, detail) {
+  const { cx, cz, W, D, H } = V, pal = B.pal, seed = B.seed;
+  if (V.roof === 'flat') {
+    const y = H - 0.95, t = 0.22, x0 = cx - W / 2, x1 = cx + W / 2, z0 = cz - D / 2, z1 = cz + D / 2;
+    G.poly([X.P(x0 + t, y, z1 - t), X.P(x1 - t, y, z1 - t), X.P(x1 - t, y, z0 + t), X.P(x0 + t, y, z0 + t)], X.N(0, 1, 0), 11, pal, seed, 0.9, Q01);
+    const caps = [[[x0, z1], [x1, z1], [x1 - t, z1 - t], [x0 + t, z1 - t]], [[x1, z1], [x1, z0], [x1 - t, z0 + t], [x1 - t, z1 - t]], [[x1, z0], [x0, z0], [x0 + t, z0 + t], [x1 - t, z0 + t]], [[x0, z0], [x0, z1], [x0 + t, z1 - t], [x0 + t, z0 + t]]];
+    for (const c of caps) G.poly(c.map(p => X.P(p[0], H, p[1])), X.N(0, 1, 0), 4, pal, seed, 1, Q01);
+    if (detail) {
+      const inner = [[[x0 + t, z1 - t], [x1 - t, z1 - t], [0, 0, -1]], [[x1 - t, z1 - t], [x1 - t, z0 + t], [-1, 0, 0]], [[x1 - t, z0 + t], [x0 + t, z0 + t], [0, 0, 1]], [[x0 + t, z0 + t], [x0 + t, z1 - t], [1, 0, 0]]];
+      for (const [a, b, n] of inner) G.poly([X.P(a[0], y, a[1]), X.P(b[0], y, b[1]), X.P(b[0], H, b[1]), X.P(a[0], H, a[1])], X.N(...n), 0, pal, seed, [0.7, 0.7, 0.95, 0.95], Q01);
+    }
+    return;
+  }
+  const o = detail ? 0.42 : 0.35, pitch = 0.42, sq = Math.sqrt(1 + pitch * pitch), alongX = V.roof === 'gable' ? true : W >= D;
+  const ha0 = (alongX ? W : D) / 2, hb0 = (alongX ? D : W) / 2, ha = ha0 + o, hb = hb0 + o, ye = H - o * pitch, h = hb * pitch;
+  const M = (a, y, b) => alongX ? X.P(cx + a, y, cz + b) : X.P(cx + b, y, cz + a);
+  const MN = (na, ny, nb) => { const v = alongX ? X.N(na, ny, nb) : X.N(nb, ny, na), l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
+  const nU = 1 / sq, nO = pitch / sq, hip = V.roof === 'hip', r = hip ? Math.max(0, ha - hb) : ha;
+  const aL = !hip && V.nbL !== undefined ? ha0 : ha, aR = !hip && V.nbR !== undefined ? ha0 : ha, rL = hip ? r : aL, rR = hip ? r : aR;   // no overhang over a neighbour's roof
+  G.poly([M(-aL, ye, hb), M(aR, ye, hb), M(rR, ye + h, 0), M(-rL, ye + h, 0)], MN(0, nU, nO), 5, pal, seed, 1, [[-aL, 0], [aR, 0], [rR, hb * sq], [-rL, hb * sq]]);
+  G.poly([M(aR, ye, -hb), M(-aL, ye, -hb), M(-rL, ye + h, 0), M(rR, ye + h, 0)], MN(0, nU, -nO), 5, pal, seed, 1, [[aR, 0], [-aL, 0], [-rL, hb * sq], [rR, hb * sq]]);
+  if (V.roof === 'hip') {
+    G.poly([M(ha, ye, hb), M(ha, ye, -hb), M(r, ye + h, 0)], MN(nO, nU, 0), 5, pal, seed, 1, [[hb, 0], [-hb, 0], [0, hb * sq]]);
+    G.poly([M(-ha, ye, -hb), M(-ha, ye, hb), M(-r, ye + h, 0)], MN(-nO, nU, 0), 5, pal, seed, 1, [[-hb, 0], [hb, 0], [0, hb * sq]]);
+  } else {
+    const ap = H + hb0 * pitch;
+    if (!V.skipR) G.poly([M(ha0, H, hb0), M(ha0, H, -hb0), M(ha0, ap, 0)], MN(1, 0, 0), detail ? 0 : 12, pal, seed, detail ? 0.95 : 0, [[0, H], [2 * hb0, H], [hb0, ap]]);
+    if (!V.skipL) G.poly([M(-ha0, H, -hb0), M(-ha0, H, hb0), M(-ha0, ap, 0)], MN(-1, 0, 0), detail ? 0 : 12, pal, seed, detail ? 0.95 : 0, [[0, H], [2 * hb0, H], [hb0, ap]]);
+  }
+  if (!detail) return;
+  const yf = ye - 0.17, edges = V.roof === 'hip' ? [[ha, 1], [hb, 0], [ha, -1], [hb, 2]] : [[ha, 1], [ha, -1]];
+  for (const [len, sd] of edges) {   // fascia and soffit along each eave
+    if (sd === 1 || sd === -1) {
+      G.poly([M(-aL, yf, sd * hb), M(aR, yf, sd * hb), M(aR, ye, sd * hb), M(-aL, ye, sd * hb)], MN(0, 0, sd), 4, pal, seed, 0.9, Q01);
+      G.poly([M(-ha0, yf, sd * hb0), M(ha0, yf, sd * hb0), M(aR, yf, sd * hb), M(-aL, yf, sd * hb)], [0, -1, 0], 10, pal, seed, [0.45, 0.45, 0.7, 0.7], Q01);
+    } else {
+      const s2 = sd === 0 ? 1 : -1;
+      G.poly([M(s2 * ha, yf, -hb), M(s2 * ha, yf, hb), M(s2 * ha, ye, hb), M(s2 * ha, ye, -hb)], MN(s2, 0, 0), 4, pal, seed, 0.9, Q01);
+      G.poly([M(s2 * ha0, yf, -hb0), M(s2 * ha0, yf, hb0), M(s2 * ha, yf, hb), M(s2 * ha, yf, -hb)], [0, -1, 0], 10, pal, seed, [0.45, 0.45, 0.7, 0.7], Q01);
+    }
+  }
+  const nCh = B.rnd() < 0.75 ? 1 + (B.rnd() < 0.3 ? 1 : 0) : 0;
+  for (let k = 0; k < nCh; k++) {
+    const a = (k ? -1 : 1) * ha0 * (0.25 + 0.3 * B.rnd()), b = (B.rnd() - 0.5) * hb0 * 0.8, roofY = ye + Math.min(hb - Math.abs(b), V.roof === 'hip' ? ha - Math.abs(a) : 1e9) * pitch;
+    const s = 0.32, y0 = roofY - 0.3, y1 = roofY + 1.25;
+    const C = [[a - s, b - s], [a + s, b - s], [a + s, b + s], [a - s, b + s]], nn = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    for (let e = 0; e < 4; e++) { const p = C[e], q = C[(e + 1) % 4]; G.poly([M(p[0], y0, p[1]), M(q[0], y0, q[1]), M(q[0], y1, q[1]), M(p[0], y1, p[1])], MN(nn[e][0], 0, nn[e][1]), 0, pal, seed, [0.8, 0.8, 1, 1], [[0, 0], [0.64, 0], [0.64, 1.55], [0, 1.55]]); }
+    const cp = s + 0.07; G.poly([M(a - cp, y1, b - cp), M(a + cp, y1, b - cp), M(a + cp, y1, b + cp), M(a - cp, y1, b + cp)], [0, 1, 0], 4, pal, seed, 1, Q01);
+  }
+}
+
+/* one volume: four walls (party walls only where they rise above the neighbour), openings, plinth, roof */
+function vVolume(G, GR, X, V, B, detail) {
+  const { cx, cz, W, D, H } = V, w2 = W / 2, d2 = D / 2;
+  const walls = [
+    { ox: cx - w2, oz: cz + d2, ux: 1, uz: 0, nx: 0, nz: 1, L: W, kind: 'front', skip: V.skipF },
+    { ox: cx + w2, oz: cz + d2, ux: 0, uz: -1, nx: 1, nz: 0, L: D, kind: 'side', nbH: V.nbR },
+    { ox: cx + w2, oz: cz - d2, ux: -1, uz: 0, nx: 0, nz: -1, L: W, kind: 'back' },
+    { ox: cx - w2, oz: cz - d2, ux: 0, uz: 1, nx: -1, nz: 0, L: D, kind: 'side', nbH: V.nbL }];
+  for (const w of walls) {
+    w.H = H; if (w.skip) continue;
+    if (w.nbH !== undefined) { if (w.nbH < H - 0.05) { if (detail) vWallSurface(G, X, w, [], B, w.nbH); else vFarWall(G, X, w, B, w.nbH); } continue; }
+    if (!detail) { vFarWall(G, X, w, B, 0); continue; }
+    const holes = V.tower ? vBelfry(w, B) : vOpenings(w, B);
+    vWallSurface(G, X, w, holes, B, 0); for (const o of holes) vOpening(G, GR, X, w, o, B); vPlinth(G, X, w, holes, B);
+  }
+  vRoof(G, X, V, B, detail);
+}
+function vBelfry(w, B) { const c = w.L / 2; return [{ u0: c - 0.75, u1: c + 0.75, v0: w.H - 5.4, v1: w.H - 2.3, type: 'win', sh: 'none' }, { u0: c - 0.45, u1: c + 0.45, v0: B.gl + 7.5, v1: B.gl + 9.0, type: 'win', sh: 'none' }]; }
+
+/* one plan item: a detached house, or a row of attached houses, plus annex or bell tower */
+function vBuilding(G, GR, b, detail, tr) {
+  const rnd = mulberry32(Math.floor(b.seed * 1e9) + 17), X = vXf(b.x, b.yb, b.z, b.yaw + Math.PI), gl = b.bury;   // main facade faces downhill, towards road and sea
+  const F0 = clamp(Math.round((b.h - b.bury - 0.7) / 3.1), 1, 6), tall = b.style === 1;
+  const nU = b.church ? 1 : tall ? Math.max(2, Math.round(b.w / 5.2)) : b.w > 13 ? 3 : b.w > 9.8 ? 2 : 1;
+  const ws = []; let tot = 0; for (let k = 0; k < nU; k++) { const v = 0.8 + rnd() * 0.4; ws.push(v); tot += v; }
+  const roof = b.flat ? 'flat' : nU > 1 ? 'gable' : rnd() < 0.55 ? 'hip' : 'gable', units = [];
+  let x0 = -b.w / 2;
+  for (let k = 0; k < nU; k++) {
+    const W = b.w * ws[k] / tot, F = clamp(F0 + (nU > 1 ? Math.floor(rnd() * 3) - 1 : 0), 1, tall ? 6 : 4);
+    units.push({ cx: x0 + W / 2, W, F, H: gl + 3.3 + (F - 1) * 3.0 + 0.35 + (roof === 'flat' ? 0.95 : 0), pal: nU > 1 ? (b.pal + k * 0.37 + rnd() * 0.2) % 1 : b.pal, seed: (b.seed + k * 0.618) % 1 });
+    x0 += W;
+  }
+  units.forEach((u, k) => {
+    const B = { pal: u.pal, seed: u.seed, gl, F: u.F, rnd, shutters: rnd() < 0.82, surround: rnd() < 0.55, bal: u.F >= 2 && rnd() < 0.45 ? 1 + Math.floor(rnd() * Math.min(2, u.F - 1)) : 0 };
+    const L = units[k - 1], R = units[k + 1];
+    vVolume(G, GR, X, { cx: u.cx, cz: 0, W: u.W, D: b.d, H: u.H, roof, nbL: L ? L.H : undefined, nbR: R ? R.H : undefined, skipL: !!L && L.H >= u.H + (b.d / 2) * 0.42, skipR: !!R && R.H >= u.H + (b.d / 2) * 0.42 }, B, detail);
+  });
+  if (b.street && tr) {   // paved street in front of the row, following the ground
+    const segs = Math.max(1, Math.ceil(b.w / 4)), zs = [b.d / 2, b.d / 2 + 2.25, b.d / 2 + 4.5];
+    for (let i = 0; i < segs; i++) for (let j = 0; j < 2; j++) {
+      const xa = -b.w / 2 + b.w * i / segs, xb = -b.w / 2 + b.w * (i + 1) / segs;
+      const P = [[xa, zs[j]], [xb, zs[j]], [xb, zs[j + 1]], [xa, zs[j + 1]]].map(([lx, lz]) => { const w0 = X.P(lx, 0, lz); return [w0[0], tr.terrainHeight(w0[0], w0[2]) + 0.07, w0[2]]; });
+      G.poly(P, [0, 1, 0], 13, b.pal, b.seed, 1, P.map(p => [p[0], p[2]]));
+    }
+  }
+  if (b.church) {   // campanile beside the house at the heart of the cluster
+    const B = { pal: 0.95, seed: b.seed, gl, F: 1, rnd, shutters: false, surround: true, bal: 0 };
+    vVolume(G, GR, X, { cx: b.w / 2 + 2.3, cz: -b.d / 2 + 2.3, W: 4.4, D: 4.4, H: gl + 23, roof: 'hip', tower: true }, B, detail);
+  } else if (nU === 1 && rnd() < 0.35) {   // lower rear annex
+    const u = units[0], W2 = u.W * (0.5 + rnd() * 0.2), D2 = b.d * (0.45 + rnd() * 0.15), F2 = Math.max(1, u.F - 1), fl = rnd() < 0.5;
+    const B = { pal: u.pal, seed: (u.seed + 0.31) % 1, gl, F: F2, rnd, shutters: rnd() < 0.7, surround: false, bal: 0 };
+    vVolume(G, GR, X, { cx: (rnd() - 0.5) * (u.W - W2), cz: -b.d / 2 - D2 / 2 + 0.02, W: W2, D: D2, H: gl + 3.3 + (F2 - 1) * 3.0 + 0.35 + (fl ? 0.95 : 0), roof: fl ? 'flat' : 'hip', skipF: true }, B, detail);
+  }
+}
+
+/* the whole village, merged into culled blocks: full detail near the track, light version beyond */
+function buildVillage(tr, plan, group) {
+  const mat = villageMaterial(), items = plan.items;
+  for (const b of items) b._d = tr.baseAt(b.x, b.z).d;
+  const nearSet = new Set(items.slice().sort((a, b) => a._d - b._d).filter(b => b._d < 250).slice(0, 460));
+  for (const c of plan.clusters || []) {   // a bell tower near the heart of each cluster
+    let best = null, bd = 1e9; for (const b of items) { if (b.w < 9 || b.style === 1) continue; const d = Math.hypot(b.x - c.x, b.z - c.z); if (d < bd) { bd = d; best = b; } }
+    if (best && bd < c.r * 0.5) best.church = true;
+  }
+  const blocks = new Map();
+  for (const b of items) {
+    const near = nearSet.has(b), sz = near ? 320 : 640, key = (near ? 'n' : 'f') + Math.floor(b.x / sz) + ',' + Math.floor(b.z / sz);
+    let C = blocks.get(key); if (!C) { C = { g: new VGeo(), r: new VGeo(), near }; blocks.set(key, C); }
+    vBuilding(C.g, C.r, b, near, tr);
+  }
+  let tris = 0, meshes = 0;
+  for (const C of blocks.values()) for (const [geo, cast] of [[C.g, C.near], [C.r, false]]) { const m = geo.mesh(mat, cast); if (m) { group.add(m); tris += geo.ix.length / 3; meshes++; } }
+  return { tris: Math.round(tris), meshes, near: nearSet.size, houses: items.length };
+}
+
+/* Town planner: rows of attached houses laid along the hillside's contour lines, each with a paved
+   street in front, stacking tier above tier the way Ligurian and Riviera towns climb a slope. */
+function planTownRows(tr, rnd, clusters, items, mark) {
+  const res = { i: 0, t: 0, d: 0, s: 0, far: false }, Hh = (x, z) => tr.terrainHeight(x, z), occ = new Set(), C = 3;
+  const key = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
+  for (const c of clusters) {
+    const seeds = []; for (let k = 0, n = Math.round(c.r * c.r / 70); k < n; k++) { const a = rnd() * TAU, e = Math.sqrt(rnd()) * 1.05; seeds.push([c.x + Math.cos(a) * e * c.r, c.z + Math.sin(a) * e * c.r, e]); }
+    seeds.sort((p, q) => p[2] - q[2]);
+    for (const [sx, sz, e0] of seeds) {
+      if (rnd() > 1.2 - 0.6 * e0 || occ.has(key(sx, sz))) continue;
+      for (const dir of [1, -1]) {
+        let x = sx, z = sz, run = 0; const maxRun = 25 + rnd() * 75;
+        while (run < maxRun) {
+          const gx = Hh(x + 3, z) - Hh(x - 3, z), gz = Hh(x, z + 3) - Hh(x, z - 3), gl = Math.hypot(gx, gz); if (gl < 0.05) break;
+          const fx = -gx / gl, fz = -gz / gl, ax = -fz * dir, az = fx * dir, w = 9 + rnd() * 13, d = 8.5 + rnd() * 3, cx = x + ax * w / 2, cz = z + az * w / 2;
+          const e = Math.hypot(cx - c.x, cz - c.z) / c.r, h0 = Hh(cx, cz);
+          if (e > 1.08 || h0 < 4.5 || h0 > 260 || gl / 6 > 0.55) break;
+          const bf = tr.baseAt(cx, cz); if (bf.d < 75) break;
+          if (bf.d < 150) { const r = tr.project(cx, cz, -1, res); if (!r.far && Math.abs(r.d) < 72) break; }
+          let free = true; const pts = [];
+          for (let u = -w / 2 + 0.75; free && u <= w / 2 - 0.75 + 1e-6; u += 1.5) for (let v = -d / 2; free && v <= d / 2 + 4.5 + 1e-6; v += 1.5) { const px = cx + ax * u + fx * v, pz = cz + az * u + fz * v; if (occ.has(key(px, pz))) free = false; else pts.push([px, pz]); }
+          if (!free) break;
+          for (const [px, pz] of pts) occ.add(key(px, pz));
+          const yaw = Math.atan2(-fx, -fz), co = Math.cos(yaw), si = Math.sin(yaw);
+          let hmin = h0; for (const [ox, oz] of [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]]) hmin = Math.min(hmin, Hh(cx + ox * co + oz * si, cz - ox * si + oz * co));
+          const floors = c.tall ? 3 + Math.floor(rnd() * 2.6) : 2 + (e < 0.45 ? 1 : 0) + (rnd() < 0.35 ? 1 : 0), H = floors * 3.1 + 0.7, yb = hmin - 1.5;
+          items.push({ x: cx, z: cz, yb, w, d, h: h0 + H - yb, bury: h0 - yb, yaw, flat: rnd() < (c.tall ? 0.3 : 0.14), pal: rnd(), seed: rnd(), style: c.tall && floors > 3 ? 1 : 0, street: true });
+          mark(cx + fx * (d / 2 + 2.25), cz + fz * (d / 2 + 2.25), 3);
+          const gap = rnd() < 0.35 ? 2.5 + rnd() * 3 : 0.05; x += ax * (w + gap); z += az * (w + gap); run += w + gap;
+        }
+      }
+    }
+  }
+}
+
+/* ==== MODULE: tree canopies built from foliage clumps (stone pine, olive) ====
+   Real stone pines have a flat, layered, cloud-like umbrella crown on limbs that fork below it;
+   olives have an open, rounded, grey-green crown. Both are built from many tilted clump cards
+   (painted needle tufts or small leaves) instead of a few crossed planes, so silhouettes and
+   shadows break up naturally. Normals are bent over the crown for soft, rounded lighting. */
+function blobMask(rnd, w, h, n, r0, r1) {
+  const b = []; for (let k = 0; k < n; k++) b.push([w * (0.22 + 0.56 * rnd()), h * (0.22 + 0.56 * rnd()), w * (r0 + (r1 - r0) * rnd())]);
+  return (x, y) => b.some(c => Math.hypot(x - c[0], y - c[1]) < c[2]);
+}
+function paintPineClump(seed) {
+  return (g, w, h) => {
+    const rnd = mulberry32(seed), inside = blobMask(rnd, w, h, 7, 0.12, 0.24);
+    for (let pass = 0; pass < 3; pass++) for (let t = 0; t < 250; t++) {
+      let cx = 0, cy = 0, tries = 0; do { cx = rnd() * w; cy = rnd() * h; } while (!inside(cx, cy) && ++tries < 30); if (tries >= 30) continue;
+      const k = pass === 0 ? 0.42 + 0.2 * rnd() : pass === 1 ? 0.7 + 0.25 * rnd() : 0.95 + 0.4 * rnd(), top = 1 - cy / h, base = pass === 2 ? [74, 96, 42] : [30, 47, 21];
+      const n = 26 + (rnd() * 22 | 0), L = 7 + rnd() * 10;
+      g.strokeStyle = rgbS(base, k * (0.78 + 0.45 * top)); g.lineWidth = 1 + rnd() * 0.8; g.beginPath();
+      for (let i = 0; i < n; i++) { const a = rnd() * TAU, l = L * (0.45 + 0.55 * rnd()); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l * 0.85); }
+      g.stroke();
+    }
+  };
+}
+function paintOliveClump(seed) {
+  return (g, w, h) => {
+    const rnd = mulberry32(seed), inside = blobMask(rnd, w, h, 9, 0.08, 0.18);
+    for (let i = 0; i < 9000; i++) {
+      let x = 0, y = 0, tries = 0; do { x = rnd() * w; y = rnd() * h; } while (!inside(x, y) && ++tries < 20); if (tries >= 20) continue;
+      const a = rnd() * TAU, l = 4 + rnd() * 6, silver = rnd() < 0.35, top = 1 - y / h;
+      g.strokeStyle = rgbS(silver ? [150, 158, 128] : [70, 84, 50], (0.6 + 0.5 * rnd()) * (0.78 + 0.4 * top)); g.lineWidth = 1.6 + rnd();
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+  };
+}
+/* clump canopy in unit tree space: o = { n, r, y0, y1, dome, tilt: [min, max], size: [min, max], seed, sph } */
+function clumpCanopyGeo(o) {
+  const rnd = mulberry32(o.seed), pos = [], nrm = [], uv = [], idx = [], cy = (o.y0 + o.y1) / 2;
+  for (let k = 0; k < o.n; k++) {
+    const a = rnd() * TAU, e = Math.sqrt(rnd()), rr = e * o.r, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+    const y = o.dome ? o.y1 - (o.y1 - o.y0) * (0.35 * e * e + 0.65 * rnd() * e) : o.y0 + (o.y1 - o.y0) * (0.12 + 0.76 * rnd()) * (1 - 0.25 * e);
+    const s = o.size[0] + (o.size[1] - o.size[0]) * rnd(), tl = o.tilt[0] + (o.tilt[1] - o.tilt[0]) * (o.dome ? e : rnd()), spin = rnd() * TAU;
+    const n0 = [Math.sin(tl) * Math.cos(a), Math.cos(tl), Math.sin(tl) * Math.sin(a)], t1 = [-Math.sin(a), 0, Math.cos(a)];
+    const t2 = [n0[1] * t1[2] - n0[2] * t1[1], n0[2] * t1[0] - n0[0] * t1[2], n0[0] * t1[1] - n0[1] * t1[0]], cs = Math.cos(spin), sn = Math.sin(spin);
+    const A = [0, 1, 2].map(j => t1[j] * cs + t2[j] * sn), B = [0, 1, 2].map(j => t2[j] * cs - t1[j] * sn), base = pos.length / 3;
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const p = [0, 1, 2].map(j => [x, y, z][j] + (A[j] * (u - 0.5) + B[j] * (v - 0.5)) * s); pos.push(p[0], p[1], p[2]); uv.push(u, v);
+      const qx = p[0] * o.sph + n0[0] * 0.6, qy = (p[1] - cy) * o.sph * 0.7 + n0[1] * 0.6 + 0.25, qz = p[2] * o.sph + n0[2] * 0.6, l = Math.hypot(qx, qy, qz) || 1; nrm.push(qx / l, qy / l, qz / l);
+    }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
+}
+function mergeGeos(list) {
+  const pos = [], nrm = [], uv = [], idx = []; let off = 0;
+  for (const g of list) { const p = g.attributes.position, n = g.attributes.normal, t = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nrm.push(n.getX(i), n.getY(i), n.getZ(i)); uv.push(t ? t.getX(i) : 0, t ? t.getY(i) : 0); }
+    if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(g.index.getX(i) + off); else for (let i = 0; i < p.count; i++) idx.push(i + off);
+    off += p.count; }
+  const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); m.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  m.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); m.setIndex(idx); return m;
+}
+function limbGeo(a, b, r0, r1) {
+  const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = d.length(), g = new THREE.CylinderGeometry(r1, r0, len, 5, 1, true);
+  g.translate(0, len / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(a[0], a[1], a[2]); return g;
+}
+/* stone pine: a slightly leaning trunk that forks into three limbs under the umbrella */
+function umbrellaTrunkGeo() {
+  const parts = [trunkGeo(0.03, 0.018, 0.58, 0.05)], top = [0.05 * 0.58 * 0.58, 0.58, 0];
+  for (let k = 0; k < 3; k++) { const a = k / 3 * TAU + 0.4; parts.push(limbGeo(top, [Math.cos(a) * 0.19, 0.79, Math.sin(a) * 0.19], 0.016, 0.007)); }
+  return mergeGeos(parts);
+}
+
+/* macchia scrub: dense small dark leaves, irregular outline */
+function paintScrubClump(seed) {
+  return (g, w, h) => {
+    const rnd = mulberry32(seed), inside = blobMask(rnd, w, h, 8, 0.1, 0.2);
+    for (let i = 0; i < 6000; i++) {
+      let x = 0, y = 0, tries = 0; do { x = rnd() * w; y = rnd() * h; } while (!inside(x, y) && ++tries < 20); if (tries >= 20) continue;
+      const a = rnd() * TAU, l = 2.5 + rnd() * 4, top = 1 - y / h;
+      g.strokeStyle = rgbS(rnd() < 0.3 ? [72, 92, 44] : [34, 50, 24], (0.6 + 0.5 * rnd()) * (0.78 + 0.4 * top)); g.lineWidth = 1.4 + rnd() * 0.8;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+  };
 }
 
 /* ==== MODULE: carvis ==== */
@@ -3159,7 +3828,7 @@ void main(){
   if (pv <= 0.0) pv = target;
   gl_FragColor = vec4(pv + (target - pv) * (1.0 - exp(-uDt * uRate)), 0.0, 0.0, 1.0);
 }`;
-const COMP_FS = `uniform sampler2D tColor, tBloom, tExp, tDepth, tNoise; uniform float uHaze; uniform float uBloom, uVig, uGrain, uTime, uCA, uExpBias, uSunOn, uAspect, uFlare; uniform vec2 uSunUV, uRes; uniform vec3 uSunTint, uLift, uGain;
+const COMP_FS = `uniform sampler2D tColor, tBloom, tExp, tDepth, tNoise; uniform float uHaze; uniform float uBloom, uVig, uGrain, uTime, uCA, uExpBias, uSunOn, uAspect, uFlare; uniform vec2 uSunUV, uRes; uniform vec3 uSunTint, uLift, uGain; uniform float uSat, uCon;
 varying vec2 vUv;
 vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -3184,6 +3853,8 @@ void main(){
   col = aces(col * 0.62);
   col = pow(col, vec3(1.0 / 2.2));
   col = col * uGain + uLift * (1.0 - col);
+  float lu = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(vec3(lu), col, uSat);   // grading: saturation, then contrast around mid grey
+  col = clamp((col - 0.45) * uCon + 0.45, 0.0, 1.0);
   col += (h12(vUv * uRes + fract(uTime) * 100.0) - 0.5) * uGrain * (0.35 + 0.65 * (1.0 - col));
   col += (h12(vUv * uRes + 7.0) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0);
@@ -3204,7 +3875,7 @@ class Post {
       exp: sm(EXP_FS, { tLum: { value: null }, tPrev: { value: null }, uDt: { value: 0.016 }, uKey: { value: 0.2 }, uRate: { value: 1.2 }, uMin: { value: 0.55 }, uMax: { value: 2.2 } }),
       comp: sm(COMP_FS, { tColor: { value: null }, tBloom: { value: null }, tExp: { value: null }, tDepth: { value: null }, tNoise: { value: null }, uHaze: { value: 0 }, uBloom: { value: 0.05 }, uVig: { value: 0.3 }, uGrain: { value: 0.03 },
         uTime: { value: 0 }, uCA: { value: 0.0016 }, uExpBias: { value: 1 }, uSunOn: { value: 0 }, uAspect: { value: 1.7 }, uFlare: { value: 1 }, uSunUV: v2(), uRes: v2(),
-        uSunTint: { value: new THREE.Color(1, 0.9, 0.8) }, uLift: { value: new THREE.Color(0.004, 0.006, 0.01) }, uGain: { value: new THREE.Color(1, 1, 1) } })
+        uSunTint: { value: new THREE.Color(1, 0.9, 0.8) }, uLift: { value: new THREE.Color(0.004, 0.006, 0.01) }, uGain: { value: new THREE.Color(1, 1, 1) }, uSat: { value: 1 }, uCon: { value: 1 } })
     };
     this.p = { mb: 1, dof: 0, focus: 20, ap: 0 };
   }
@@ -6925,7 +7596,7 @@ const QUALITY = {
 };
 const CAR_STATS = { furia: [2.39, 358], gale: [2.09, 393], arc: [1.66, 400], lumiere: [2.05, 419], sovereign: [2.99, 345], raiden: [2.73, 342], halo: [2.31, 356], outlaw: [2.27, 386] };
 const CAR_CODE = { furia: 'FUR', gale: 'GAL', arc: 'ARC', lumiere: 'LUM', sovereign: 'SOV', raiden: 'RAI', halo: 'HAL', outlaw: 'OUT' };
-const GRADE = { coast: { lift: [0.004, 0.007, 0.011], gain: [1.0, 0.99, 0.96] }, alpine: { lift: [0.004, 0.006, 0.01], gain: [0.98, 1.0, 1.0] }, canyon: { lift: [0.008, 0.005, 0.003], gain: [1.03, 0.99, 0.93] } };
+const GRADE = { ring: { lift: [0.004, 0.006, 0.01], gain: [0.99, 1.0, 0.98] }, coast: { lift: [0.004, 0.007, 0.011], gain: [1.0, 0.99, 0.96] }, alpine: { lift: [0.004, 0.006, 0.01], gain: [0.98, 1.0, 1.0] }, canyon: { lift: [0.008, 0.005, 0.003], gain: [1.03, 0.99, 0.93] } };
 const CAM_MODES = ['chase', 'near', 'hood', 'bumper', 'tv', 'heli'];
 const CAM_LABEL = { chase: 'Chase camera', near: 'Close chase camera', hood: 'Bonnet camera', bumper: 'Bumper camera', tv: 'Trackside TV cameras', heli: 'Helicopter camera' };
 const $ = id => document.getElementById(id);
@@ -6991,9 +7662,10 @@ const Game = {
     this.track = new Track(def); this.trackIdx = idx; this.builtQ = this.settings.quality; CRASH.track = this.track;
     this.world = new World(this.renderer, this.scene, this.track, QUALITY[this.settings.quality]);
     await this.world.build((f, m) => this.setProgress(f, m));
+    { const GR = { ring: [1.1, 1.06], coast: [1.14, 1.07], alpine: [1.08, 1.05], canyon: [1.07, 1.06] }[this.track.def.env] || [1, 1], CU = this.post.m.comp.uniforms; CU.uSat.value = GR[0]; CU.uCon.value = GR[1]; }
     const P = this.world.P, C = this.post.m.comp.uniforms, gr = GRADE[def.env];
     C.uSunTint.value.fromArray(P.sunCol); C.uLift.value.fromArray(gr.lift); C.uGain.value.fromArray(gr.gain);
-    this.post.m.exp.uniforms.uKey.value = P.expKey * 1.35; C.uHaze.value = { coast: 0.35, alpine: 0.12, canyon: 1.0 }[def.env];
+    this.post.m.exp.uniforms.uKey.value = P.expKey * 1.35; C.uHaze.value = { ring: 0.2, coast: 0.35, alpine: 0.12, canyon: 1.0 }[def.env];
     this.tvSpots = this.makeTVSpots(); this.miniMap = this.makeMiniMap(); this.bakeMarks(this.track);
     this.setupGrid(true);
     this.state = 'menu'; this.updateCamera(0.016, true); this.world.update(0, this.camera);
@@ -7402,6 +8074,7 @@ const Game = {
   render(dt) {
     if ((this.cpuTier || 0) >= 2) { const sm = this.renderer.shadowMap; sm.autoUpdate = false; sm.needsUpdate = ((this.frameNo = (this.frameNo || 0) + 1) & 1) === 0; }
     this.updateCamera(dt); this.world.update(dt, this.camera);
+    updateCarProbes(this.cars, this.world.probes, this.probeFrame = (this.probeFrame || 0) + 1);
     const C = this.post.m.comp.uniforms, sd = this.world.sunDir, cam = this.camera;
     const sp = this.t6.copy(sd).multiplyScalar(5000).add(cam.position).project(cam), facing = cam.getWorldDirection(this.t5).dot(sd) > 0;
     C.uSunOn.value = facing && sp.z < 1 && Math.abs(sp.x) < 1.15 && Math.abs(sp.y) < 1.15 ? 1 : 0; C.uSunUV.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5);
