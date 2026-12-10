@@ -14,11 +14,6 @@
       ],
       "destination": "https://ishankabra.com/$1",
       "permanent": true
-    },
-    {
-      "source": "/",
-      "destination": "/wisprflow",
-      "permanent": false
     }
   ],
   "rewrites": [

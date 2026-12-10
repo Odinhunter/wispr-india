@@ -18,5 +18,6 @@ The build moves the inlined fonts into `public/fonts/`, points three.js and Leni
 - `scripts/build.mjs`: build step
 - `public/`: everything served (OG image, icons, 404, vendored scripts)
 - `public/shutterspeed/index.html`: the Shutterspeed game at `/shutterspeed`. Multiplayer runs on the race server in the `shutterspeed` repo (Render); the server address is the `window.SS_WS` line near the top
-- `vercel.json`: redirects (`/` to `/wisprflow`, `www` to apex), headers, caching
+- `public/index.html`: the home page at `/`, with links to everything else
+- `vercel.json`: redirects (`www` to apex), headers, caching
 - `design/`: icon sources and `qa/` browser checks (`cd design/qa && npm i && node shot.mjs <url>`)
