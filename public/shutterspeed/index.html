@@ -7988,7 +7988,9 @@ const NET = {
       this.invite = inv;
       if (this.myName) this.join(inv, false);
       else { this.msg = 'You’ve been invited to race ' + inv.toUpperCase() + '. Type your name, then press Join.'; this.renderPanel(); }
-      setTimeout(() => { if (this.el) this.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
+      if (this.game && this.game.openSetup) this.game.openSetup();   // skip the garage: the race panel lives on the setup screen, with the last car used
+      if (!this.myName) this.wantFocus = 'netName';   // invited without a name yet: the cursor waits in the name box
+      setTimeout(() => { if (this.el) this.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); const n = $('netName'); if (n && this.wantFocus === 'netName' && n.offsetParent) { n.focus({ preventScroll: true }); this.wantFocus = ''; } }, 300);
     }
   },
   /* the address bar carries the race code, so it is always a working invite link */
@@ -8146,6 +8148,9 @@ const NET = {
       this.peers().map(p => [p.peer, this.nameOf(p.peer), this.carOf(p.peer), p.presence && p.presence.st, p.presence && p.presence.rdy, p.presence && p.presence.h, p.presence && p.presence.set && [p.presence.set.trk, p.presence.set.laps]])]);
     if (sig === this.sig && E_ok(this.el)) return; this.sig = sig;
     const E = this.el, mk = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+    // a rebuild replaces every box, so put the cursor back where it was (or where an invite wants it) once the new panel is in
+    const ae = document.activeElement, fid = ae && E.contains(ae) && ae.id ? ae.id : this.wantFocus || '';
+    if (fid) queueMicrotask(() => { const f = document.getElementById(fid); if (!f || !f.offsetParent) return; f.focus({ preventScroll: true }); if (f.setSelectionRange && f.value) f.setSelectionRange(f.value.length, f.value.length); if (fid === this.wantFocus) this.wantFocus = ''; });
     E.textContent = '';
     const head = mk('div', 'bh'), h2 = mk('h2', null, 'Race with others'); h2.id = 'hNet'; head.append(h2); if (this.lobby) head.append(mk('span', null, 'Ghost mode: no contact between players')); E.append(head);
     if (!this.room) { E.append(mk('p', 'net-note', 'Multiplayer runs on the hosted version of Shutterspeed, on its own website. This copy is single-player.')); return; }
