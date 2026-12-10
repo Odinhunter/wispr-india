@@ -7374,6 +7374,23 @@ const NET = {
     }
     if (user) { try { const m = await user.me(); this.myName = NET.clean(m && m.name); } catch (e) { /* names are optional */ } }
     this.dirty = true; this.renderPanel();
+    // invite links: ?race=CODE opens straight into that race (or asks for a name first)
+    const inv = String(new URLSearchParams(location.search).get('race') || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+    if (room && inv.length >= 3) {
+      this.invite = inv;
+      if (this.myName) this.join(inv, false);
+      else { this.msg = 'You’ve been invited to race ' + inv.toUpperCase() + '. Type your name, then press Join.'; this.renderPanel(); }
+      setTimeout(() => { if (this.el) this.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
+    }
+  },
+  /* the address bar carries the race code, so it is always a working invite link */
+  setUrl(code) { try { const u = new URL(location.href); if (code) u.searchParams.set('race', code); else u.searchParams.delete('race'); history.replaceState(history.state, '', u); } catch (e) { /* not allowed here */ } },
+  inviteUrl() { return location.origin + location.pathname + '?race=' + this.code; },
+  async shareInvite(btn) {
+    const url = this.inviteUrl(), done = t => { btn.textContent = t; setTimeout(() => { if (btn.isConnected) btn.textContent = 'Copy invite link'; }, 2000); };
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: 'Shutterspeed', text: 'Race me in Shutterspeed! Code ' + this.code.toUpperCase(), url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); done('Link copied'); }
+    catch (e) { this.msg = 'Copy this link and send it: ' + url; this.renderPanel(); }
   },
   clean(s) { return String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').trim().slice(0, 32); },
   code4() { const A = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[Math.floor(Math.random() * A.length)]; return s; },
@@ -7407,10 +7424,11 @@ const NET = {
     if (R.joinCode) { R.joinCode(code); this.lobby = { presence: p => R.presence(p), peers: () => R.peers(), leave: () => R.leaveCode() }; }
     else this.lobby = { presence: p => R.presence(p), peers: () => R.peers().filter(q => q.presence && q.presence.code === me.code),
       leave: () => R.presence({ code: null, gh: null, st: null, k: null, set: null, h: null, rdy: null, lap: null, ft: null, bt: null }) };
+    this.invite = ''; this.setUrl(code);
     this.push(); this.dirty = true; this.onPeers(); this.renderPanel();
   },
   async leave() {
-    const L = this.lobby; this.lobby = null; this.code = ''; this.host = false; this.ready = false; this.set = null; this.st = 'lobby'; this.buf.clear();
+    const L = this.lobby; this.lobby = null; this.code = ''; this.setUrl(''); this.host = false; this.ready = false; this.set = null; this.st = 'lobby'; this.buf.clear();
     if (this.game) { this.game.mp = null; this.game.mpHold = false; }
     this.dirty = true; this.renderPanel(); if (L) { try { await L.leave(); } catch (e) { /* already gone */ } }
   },
@@ -7560,10 +7578,12 @@ const NET = {
       const row = mk('div', 'net-row'), cr = mk('button', 'ghost', 'Create a race'); cr.type = 'button'; cr.id = 'netCreate'; cr.onclick = () => this.create();
       const inp = mk('input', 'net-code'); inp.id = 'netCode'; inp.placeholder = 'Race code'; inp.maxLength = 8; inp.autocomplete = 'off'; inp.setAttribute('aria-label', 'Race code');
       const jb = mk('button', 'ghost', 'Join'); jb.type = 'button'; jb.id = 'netJoin'; jb.onclick = () => this.join(inp.value, false); inp.onkeydown = e => { if (e.key === 'Enter') this.join(inp.value, false); };
+      if (this.invite) { inp.value = this.invite.toUpperCase(); jb.className = 'primary'; }   // invited: the code is filled in, Join is the main button
       row.append(cr, inp, jb); E.append(row, linkEl); if (this.msg) E.append(mk('p', 'net-note', this.msg)); return;
     }
     const top = mk('div', 'net-row'), codeEl = mk('strong', 'net-big', this.code.toUpperCase()); codeEl.id = 'netShowCode';
-    top.append(mk('span', 'net-dim', 'Race code'), codeEl); E.append(top);
+    const ib = mk('button', 'ghost', 'Copy invite link'); ib.type = 'button'; ib.id = 'netInvite'; ib.onclick = () => this.shareInvite(ib);
+    top.append(mk('span', 'net-dim', 'Race code'), codeEl, ib); E.append(top);
     const hp = this.peers().filter(p => p.presence && p.presence.h === true).sort(this.byLabel)[0] || null, hs = hp && hp.presence && hp.presence.set, trk = hs ? TRACK_DEFS[Math.max(0, Math.min(TRACK_DEFS.length - 1, Math.round(+hs.trk) || 0))] : null;
     if (trk) E.append(mk('p', 'net-dim', trk.name + ', ' + (Math.round(+hs.laps) || 3) + ' laps' + (this.host ? ' (pick the circuit and laps above)' : ', set by the host')));
     E.append(mk('p', 'net-note', 'Everyone in this lobby races when the host starts. Anyone who joins later drops in at the back of the grid. Cars can crash into each other. You pass through a car that is respawning or has finished.'));
