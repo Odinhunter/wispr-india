@@ -34,8 +34,7 @@ a{color:inherit;text-decoration:none}
 .top{display:flex;align-items:center;justify-content:space-between;gap:16px}
 .mark{display:flex;align-items:center;gap:12px}
 .mark svg{flex:none}
-.dot{width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 5px color-mix(in srgb,var(--acc) 18%,transparent);animation:p 1.6s ease-in-out infinite}
-@keyframes p{50%{box-shadow:0 0 0 9px color-mix(in srgb,var(--acc) 0%,transparent)}}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--acc)}
 .now{display:flex;align-items:center;gap:12px}
 
 .hero{padding:clamp(72px,14vh,140px) 0 clamp(56px,10vh,96px)}
@@ -71,7 +70,6 @@ footer a:hover{text-decoration-color:var(--acc)}
   .row .go{margin-top:10px}
 }
 @media (prefers-reduced-motion:reduce){
-  .dot{animation:none}
   .row,.row .go b{transition:none}
 }
 </style>
