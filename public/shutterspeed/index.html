@@ -4448,7 +4448,7 @@ const NOC_ST = [
 const NOC_STYLE = {
   furia: { nose: 0.97, tail: 1.0, roof: 0.98, cabin: 1.0, fenderF: 0.012, fenderR: 0.022, scoop: 1.0, sideScoop: true, hlW: 1.0, tail2: 'bar', roofPaint: false },
   gale: { nose: 0.95, tail: 0.96, roof: 0.95, cabin: 0.96, fenderF: 0.016, fenderR: 0.03, scoop: 1.2, sideScoop: true, hlW: 0.9, tail2: 'bar', roofPaint: false },
-  arc: { nose: 0.95, tail: 0.98, roof: 0.95, cabin: 0.95, fenderF: 0.025, fenderR: 0.03, scoop: 0.25, sideScoop: true, hlW: 1.08, tail2: 'bar', roofPaint: true, hoodDrop: 0.03, fPeak: 0.03, hips: 0.05 },
+  arc: { nose: 0.95, tail: 0.98, roof: 0.95, cabin: 0.95, fenderF: 0.025, fenderR: 0.03, scoop: 0.25, sideScoop: true, hlW: 1.08, tail2: 'split', roofPaint: true, hoodDrop: 0.03, fPeak: 0.03, hips: 0.05 },
   lumiere: { nose: 0.97, tail: 0.98, roof: 0.95, cabin: 1.02, fenderF: 0.012, fenderR: 0.026, scoop: 0.8, sideScoop: true, hlW: 0.62, hlX: 0.58, tail2: 'bar', roofPaint: false, hoodDrop: 0.07, fPeak: 0.05, hips: 0.06, fast: 1 },
   sovereign: { nose: 1.08, tail: 1.03, roof: 1.06, cabin: 0.98, fenderF: 0.005, fenderR: 0.02, scoop: 0, sideScoop: false, hlW: 0.95, tail2: 'bar', roofPaint: true, hoodRise: 0.07, deck: 0.06, roofBack: 0.03 },
   raiden: { nose: 1.0, tail: 1.02, roof: 1.02, cabin: 1.0, fenderF: 0.012, fenderR: 0.018, scoop: 0.9, sideScoop: true, hlW: 0.92, tail2: 'bar', roofPaint: false },
@@ -4895,7 +4895,7 @@ function kitFor(spec) {
   const t0 = performance.now(), st = NOC_STYLE[spec.id] || NOC_STYLE.furia, sY = spec.height / 1.165, sZ = spec.wheelbase / 2.62, sm = Math.min(sY, sZ), sx = spec.width / 2 / 0.995, a = spec.wheelbase * (1 - spec.frontWeight);
   const ax = (t, front) => ({ Ro: t.r, Rr: t.rr, W: t.w, discR: t.rr - 0.05, discIn: (t.rr - 0.05) * 0.64, hHub: front ? 0.05 : 0.06, side: front ? 'sideF' : 'sideR', front });
   const kit = buildNocKit({
-    TEX: KIT_TEX, NU: 260, NV: 100, scoop: st.scoop, sideScoop: st.sideScoop !== false, hl: nocHL(st.hlW, st.hlX), st: rows => nocTransformST(rows, st),
+    TEX: KIT_TEX, NU: 260, NV: 100, scoop: st.scoop, sideScoop: st.sideScoop !== false, tail2: st.tail2, hl: nocHL(st.hlW, st.hlX), st: rows => nocTransformST(rows, st),
     wheel: { fz: 1.24, fy: spec.tireF.r / sY, fr: (spec.tireF.r + 0.05) / sm, rz: -1.38, ry: spec.tireR.r / sY, rr: (spec.tireR.r + 0.05) / sm },
     axle: { front: ax(spec.tireF, true), rear: ax(spec.tireR, false) },
     corners: A => [{ id: 'FL', label: 'front left', x: spec.trackF / 2 / sx, y: spec.tireF.r / sY, z: 1.24, s: A.front, side: 1 }, { id: 'FR', label: 'front right', x: -spec.trackF / 2 / sx, y: spec.tireF.r / sY, z: 1.24, s: A.front, side: -1 },
@@ -5993,7 +5993,8 @@ const HULL = (() => {
   const SIDE_IN = [-0.48, 0.30, -0.545, 0.74, -0.955, 0.69, -0.985, 0.39];
   const sideInF = OPTS.sideScoop === false ? (() => 1) : (p => Math.max(sdPoly(p.z, p.y, SIDE_IN) - 0.02, 0.62 - p.x));   // front-engine cars have smooth flanks
   const grilleF = p => Math.max(sdPoly(p.x, p.y, [-0.05, 0.42, 0.73, 0.42, 0.76, 0.765, -0.05, 0.765]) - 0.012, p.z + 2.225);
-  const tailF = p => Math.max(sdPoly(p.x, p.y, [-0.05, 0.85, 0.92, 0.85, 0.92, 0.915, -0.05, 0.915]), p.z + 2.19);
+  const TP = OPTS.tail2 === 'thin' ? [-0.05, 0.865, 0.92, 0.865, 0.92, 0.905, -0.05, 0.905] : OPTS.tail2 === 'split' ? [0.34, 0.83, 0.92, 0.83, 0.92, 0.915, 0.34, 0.915] : [-0.05, 0.85, 0.92, 0.85, 0.92, 0.915, -0.05, 0.915];   // same choices as the main hull
+  const tailF = p => Math.max(sdPoly(p.x, p.y, TP), p.z + 2.19);
 
   const R = {};
   R.ws = p => Math.max(0.045 - dv5(p), zHeader(p.x) - p.z, p.z - zCowl(p.x));
@@ -7506,20 +7507,19 @@ function rearGale(K) {
   const f0 = K.D(0, -1.15), f1 = K.D(0, -1.55); if (f0 && f1) K.add('Engine cover shark fin', 'trim', { g: slab([-1.15, f0.y - 0.005, -1.55, f1.y - 0.005, -1.53, f1.y + 0.1, -1.32, f0.y + 0.07], 'x', -0.004, 0.004), mat: 'carbon' }, { panel: 'cover' });
 }
 /* Arc (electric) "Glass": full-width black glass with an arc-lit pixel matrix, illuminated logo ring, air curtains, battery outlet */
-function rearArc(K) {   // Vireon "Arc": venturi tunnel exits at both corners outlined in light, a slim centre light line, a deep diffuser with rain light
-  const gF = K.rect(-0.57, 0.57, 0.72, 0.925, 0.03), gl = K.patch('Rear fascia centre glass', 'panel', 'gloss', gF, 0.004, { nu: 24, nv: 4 });
-  K.tube('Centre light line', K.xs(-0.48, 0.48, 16).map(x => [x, 0.83]), 0.006, { parent: gl, off: 0.012 });
-  K.badge(0.775, 0.018, { mat: 'ledW', off: 0.01 });
-  K.both((sg, nm) => { const x0 = Math.min(sg * 0.56, sg * 0.87), x1 = Math.max(sg * 0.56, sg * 0.87), tF = K.rect(x0, x1, 0.5, 0.925, 0.06);   // up to the top edge, covering the hull's tail-lamp cut
-    const tn = K.patch(`Rear fascia venturi tunnel (${nm})`, 'grille', 'gloss', tF, 0.004, { nu: 8, nv: 8 });
-    K.tube(`Tunnel light outline (${nm})`, K.border(tF, 24), 0.0055, { parent: tn, off: 0.01 });
-    K.fins(`Tunnel vane (${nm})`, tn, K.xs(x0 + 0.07, x1 - 0.07, 3), 0.53, 0.89, { depth: 0.04, mat: 'gloss' }); });
-  const sl = K.patch('Rear fascia aero slot', 'grille', 'gloss', K.rect(-0.5, 0.5, 0.47, 0.5), 0.004, { nu: 20, nv: 2 });
-  K.both((sg, nm) => { K.revLight(`Reverse light (${nm})`, sg * 0.36, 0.62, 0.08, 0.008, sl);
-    for (let k = 0; k < 3; k++) K.sensor(`Parking sensor ${k + 1} (${nm})`, sg * (0.15 + k * 0.2), 0.42, sl); });
-  const bc = K.patch('Battery cooling outlet', 'grille', 'aluDark', K.rect(-0.32, 0.32, 0.33, 0.44), 0.004, { nu: 16, nv: 3, parent: sl });
-  K.cells('Battery outlet cell', bc, -0.3, 0.3, 0.335, 0.435, 20, 4, 'dot', { off: 0.007 }); K.camera(0, 0.65, sl);
-  K.diffuser({ n: 6, depth: 0.06, fence: 0.09, bolts: 8, rain: true, rainW: 0.36 });
+function rearArc(K) {   // Vireon "Arc": body colour wraps the top, an arrow of light echoes the headlamps, angled venturi tunnel exits with set-back vanes, a deep diffuser
+  const up = K.patch('Rear fascia upper panel', 'panel', 'paint', K.rect(-0.9, 0.9, 0.68, 0.92), 0.003, { nu: 40, nv: 6 });
+  const arrow = [[-0.86, 0.69], [-0.66, 0.84], ...K.xs(-0.6, 0.6, 12).map(x => [x, 0.845]), [0.66, 0.84], [0.86, 0.69]];
+  K.tube('Arrow light', arrow, 0.0065, { parent: up, off: 0.009 });
+  K.both((sg, nm) => K.revLight(`Reverse light (${nm})`, sg * 0.3, 0.8, 0.1, 0.007, up));
+  K.badge(0.76, 0.02, { mat: 'ledW', off: 0.008 });
+  const ctr = K.patch('Rear fascia centre panel', 'grille', 'gloss', K.rect(-0.5, 0.5, 0.42, 0.68), 0.004, { nu: 20, nv: 4 });
+  K.louvres('Centre outlet vane', ctr, -0.42, 0.42, [0.48, 0.54, 0.6], { depth: 0.03, mat: 'gloss' });
+  K.both((sg, nm) => {   // angled tunnel exits: the inner edge leans out with height, like the light above
+    const f = (u, v) => { const y = lerp(0.4, 0.66, v), xi = 0.54 + 0.08 * v, xo = 0.88; return [sg * lerp(xi, xo, u), y]; };
+    const tn = K.patch(`Rear fascia venturi tunnel (${nm})`, 'grille', 'matte', f, 0.006, { nu: 8, nv: 8 });
+    K.louvres(`Tunnel vane (${nm})`, tn, sg * 0.6, sg * 0.86, [0.46, 0.53, 0.6], { depth: 0.05, mat: 'carbon' }); });
+  K.diffuser({ n: 6, depth: 0.06, fence: 0.09, bolts: 8 });
 }
 /* Lumiere W16 "Ligne lumière": one blade of light across the tail over a gloss-black fascia with fine titanium lines, titanium quad exhaust, venturi tunnels */
 function rearLumiere(K) {
