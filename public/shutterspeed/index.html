@@ -4,10 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Shutterspeed</title>
+<meta name="description" content="A 3D supercar racing game in your browser. Eight cars, three circuits, and live races with friends.">
+<meta name="theme-color" content="#101214">
+<link rel="icon" href="/shutterspeed/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/shutterspeed/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Shutterspeed">
+<meta property="og:title" content="Shutterspeed">
+<meta property="og:description" content="A 3D supercar racing game in your browser. Eight cars, three circuits, and live races with friends.">
+<meta property="og:url" content="https://ishankabra.com/shutterspeed">
+<meta property="og:image" content="https://ishankabra.com/shutterspeed/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Shutterspeed wordmark over a blue supercar in the garage">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="claude:search" content="A 3D supercar racing game that runs in the browser. Pick one of eight fictional supercars and race computer opponents on three circuits: a sunny Mediterranean harbour coast, an alpine forest ring and a desert canyon pass. It has realistic handling, crash damage, boost and broadcast-style camera angles. Similar to arcade and simulation driving games.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600;900&display=swap" rel="stylesheet">
 <style>
 :root{--panel:rgba(244,245,246,.88);--ink:#16191c;--muted:#5a6168;--line:rgba(22,25,28,.14);--field:rgba(0,0,0,.05);--signal:#f2b705;--signal-text:#7a5900;--signal-ink:#1a1400;--boost:#36c2d6;--tally:#e5322d;--bg:#101214;--load-a:#e9ebec;--load-b:#cfd3d6;--load-ink:#16191c;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--panel:rgba(18,21,24,.78);--ink:#ecebe6;--muted:#9ba3aa;--line:rgba(236,235,230,.14);--field:rgba(255,255,255,.07);--signal-text:#f2b705;--load-a:#1b1f23;--load-b:#0d0f11;--load-ink:#ecebe6;color-scheme:dark}}
@@ -107,7 +121,7 @@ h1,h2{font-family:"Saira Condensed","Arial Narrow",Saira,sans-serif;margin:0}
 body.cine{cursor:none}
 #loading{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,var(--load-a),var(--load-b));color:var(--load-ink)}
 .load-inner{width:min(420px,80%)}
-.load-word{font:700 46px/1 "Saira Condensed","Arial Narrow",sans-serif;letter-spacing:-.015em}
+.load-word{font:900 clamp(24px,7vw,36px)/1 Saira,"Arial Black",sans-serif;letter-spacing:.18em;white-space:nowrap}
 .load-bar{height:3px;background:var(--line);margin:22px 0 10px;overflow:hidden}
 #loadBar{display:block;height:100%;background:var(--signal);transform-origin:left;transform:scaleX(0);transition:transform .25s}
 #loadMsg{color:var(--muted);font-size:14px}
@@ -147,7 +161,7 @@ body.cine{cursor:none}
 #menu button,#menu .g-card,#menu .g-setup{pointer-events:auto}
 .g-shade{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 95% at 50% 42%,transparent 58%,rgba(0,0,0,.5)),linear-gradient(180deg,rgba(0,0,0,.5),transparent 20%,transparent 60%,rgba(0,0,0,.62))}
 .g-top{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;padding:calc(18px + env(safe-area-inset-top,0px)) max(28px,env(safe-area-inset-right,0px)) 0 max(28px,env(safe-area-inset-left,0px))}
-.g-logo{display:block;font:700 30px/1 "Saira Condensed","Arial Narrow",sans-serif;letter-spacing:.24em;text-transform:uppercase;text-shadow:0 2px 12px rgba(0,0,0,.5)}
+.g-logo{display:block;font:900 28px/1 Saira,"Arial Black",sans-serif;letter-spacing:.18em;text-transform:uppercase;text-shadow:0 2px 12px rgba(0,0,0,.5)}
 .g-crumb{display:inline-block;margin-top:9px;padding:3px 12px 3px 9px;border-left:3px solid var(--accent);background:rgba(0,0,0,.38);font:600 13px/1.25 "Saira Condensed",sans-serif;letter-spacing:.32em;text-transform:uppercase}
 .g-bay{text-align:right;font-family:"Saira Condensed","Arial Narrow",sans-serif}.g-bay-k{display:block;font-size:12px;letter-spacing:.36em;text-transform:uppercase;color:rgba(255,255,255,.72)}
 .g-bay-n{display:block;font-weight:700;font-size:42px;line-height:1;letter-spacing:.04em;text-shadow:0 2px 12px rgba(0,0,0,.5)}
@@ -180,7 +194,7 @@ body.cine{cursor:none}
 #setup .opts label{color:rgba(255,255,255,.86)}#setup select{background:#16191d;color:#fff;border:1px solid rgba(255,255,255,.16)}#setup .keys,#setup .keys td{color:rgba(255,255,255,.78)}
 #setup .g-go{position:static;width:100%;justify-content:center;margin-top:22px}#setup .ghost{width:100%;margin-top:10px;color:#fff;border-color:rgba(255,255,255,.3)}
 .g-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media (max-width:760px){.g-logo{font-size:21px}.g-bay-n{font-size:30px}.g-dots{display:none}.g-arrow{width:46px;height:46px;margin-top:-23px;font-size:30px;top:36%}.g-card{left:12px;right:12px;width:auto;bottom:calc(82px + env(safe-area-inset-bottom,0px));padding:12px 14px}#menu #carModel{font-size:34px}#menu #carDesc,.g-hint{display:none}.g-go{left:12px;right:12px;justify-content:center;bottom:calc(14px + env(safe-area-inset-bottom,0px))}}
+@media (max-width:760px){.g-logo{font-size:19px}.g-bay-n{font-size:30px}.g-dots{display:none}.g-arrow{width:46px;height:46px;margin-top:-23px;font-size:30px;top:36%}.g-card{left:12px;right:12px;width:auto;bottom:calc(82px + env(safe-area-inset-bottom,0px));padding:12px 14px}#menu #carModel{font-size:34px}#menu #carDesc,.g-hint{display:none}.g-go{left:12px;right:12px;justify-content:center;bottom:calc(14px + env(safe-area-inset-bottom,0px))}}
 @media (max-height:560px){#menu #carDesc,#menu #carStats{display:none}.g-bars{gap:4px;margin-bottom:0}#menu #carModel{font-size:32px}}
 .intro{position:fixed;inset:0;z-index:6;pointer-events:none;color:#fff;font-family:"Saira Condensed","Arial Narrow",sans-serif}
 .i-bar{position:absolute;left:0;right:0;height:8vh;background:#000;transition:transform .6s cubic-bezier(.4,0,.2,1)}.i-top{top:0;transform-origin:top}.i-bot{bottom:0;transform-origin:bottom}
@@ -203,7 +217,7 @@ body.cine{cursor:none}
   <div id="hMsg" role="status"></div>
 </div>
 <div id="lights" class="lights hidden" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-<div id="loading" class="screen"><div class="load-inner"><div class="load-word">Shutterspeed</div><div class="load-bar"><i id="loadBar"></i></div><div id="loadMsg">Starting the engine</div></div></div>
+<div id="loading" class="screen"><div class="load-inner"><div class="load-word">SHUTTERSPEED</div><div class="load-bar"><i id="loadBar"></i></div><div id="loadMsg">Starting the engine</div></div></div>
 <div id="menu" class="screen hidden">
   <div class="g-shade" aria-hidden="true"></div>
   <div class="g-top"><div class="g-brand"><span class="g-logo">Shutterspeed</span><span class="g-crumb">Garage</span></div><div class="g-bay"><span class="g-bay-k">Garage</span><span id="carIdx" class="g-bay-n"></span></div></div>
