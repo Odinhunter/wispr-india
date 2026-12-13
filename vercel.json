@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "node scripts/build.mjs",
+  "buildCommand": "echo \"static site, no build\"",
   "outputDirectory": "public",
   "cleanUrls": true,
   "redirects": [
@@ -14,6 +14,16 @@
       ],
       "destination": "https://ishankabra.com/$1",
       "permanent": true
+    },
+    {
+      "source": "/wisprflow",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/wisprflow/:path*",
+      "destination": "/",
+      "permanent": false
     }
   ],
   "rewrites": [

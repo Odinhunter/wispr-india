@@ -1,6 +1,11 @@
-# ishankabra.com/wisprflow
+# ishankabra.com
 
-Ishan Kabra's entry for the Wispr Flow India hiring challenge. Static site on Vercel.
+Ishan Kabra's personal site. Static site on Vercel; push to `main` to deploy.
+
+The story page (`/wisprflow`, Wispr Flow hiring challenge) was taken off the site on
+13 Dec 2026: Vercel no longer builds it and `/wisprflow` redirects to the home page.
+Its source is still in `src/index.html` and `scripts/build.mjs`; the notes below
+describe how it was built.
 
 ## Editing the page
 
