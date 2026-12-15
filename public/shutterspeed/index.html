@@ -960,6 +960,9 @@ const SURF_PROPS = [
 /* Terrain functions: base = smooth elevation diffused from the road, dr = distance to road (m) */
 const COAST_ISLANDS = [[-2900, -3300, 950, 150], [1700, -4300, 1400, 240], [4300, -2500, 700, 95]];
 const TEC_DEPTH = 1.0;   // metres of TecPro in front of the wall
+const TEC_CRUSH = 0.4;   // share of that depth a car can crush before the blocks stop it
+// body points tested against the barriers; the last four (flagged) are the true corners, used only against the foam stop
+const WALL_PTS = (w, l) => [[-w, -l + 0.25], [w, -l + 0.25], [-w, l - 0.2], [w, l - 0.2], [-w, 0], [w, 0], [0, -l], [0, l], [-w, -l, 1], [w, -l, 1], [-w, l, 1], [w, l, 1]];
 const TERRAIN_FN = {
   ring(x, z, nz, base, dr) {   // rolling Eifel-style hills; the circuit sits in a broad green valley
     const relief = 7 * nz.fbm(x / 240, z / 240, 4) * smoothstep(12, 120, dr) + 1.5 * nz.fbm(x / 70, z / 70, 3) * smoothstep(8, 40, dr);
@@ -1460,7 +1463,7 @@ class Vehicle {
     this.boostReq = false; this.boosting = false; this.boostEnergy = 1; this.limiterCut = false;
     this.tcCut = 0; this.tcActive = false; this.absActive = false; this.draft = 0;
     this.assist = { tc: true, abs: true, esc: true }; this.autoShift = true;
-    this.time = 0; this.hint = -1; this.groundTmp = {}; this.events = []; this.wallContact = 0; this.bodyScrape = 0;
+    this.time = 0; this.hint = -1; this.groundTmp = {}; this.events = []; this.wallContact = 0; this.bodyScrape = 0; this.tecSq = 0;
     this.revOk = true; this.reverseTimer = 0; this.speed = 0; this.vLong = 0; this.vLat = 0; this.yawRate = 0;
     this.offTrack = 0; this.lastSafe = null; this.ghost = 0;
     this.dmg = new CarDamage(this);
@@ -1486,7 +1489,7 @@ class Vehicle {
     this.events.length = 0;
     this.speed = this.vLong = this.vLat = this.yawRate = this.draft = 0;
     this.throttle = this.brake = this.handbrake = this.steer = 0;
-    this.wallPt = null; this.wallContact = this.bodyScrape = this.tecIn = 0;
+    this.wallPt = null; this.wallContact = this.bodyScrape = this.tecIn = this.tecSq = 0;
     this.wingK = this.drsK = this.reverseTimer = this.shiftT = this.turbo = this.tcCut = 0;
     this.boostReq = this.tcActive = this.escActive = this.absActive = false;
     this.limiterCut = this.boosting = this.clutchSlip = false;
@@ -1873,7 +1876,7 @@ class Vehicle {
     const wl = tr.wallL[center] - (TL ? TL[center] : 0), wr = tr.wallR[center] - (TR ? TR[center] : 0);
     if (Math.abs(r.d) < Math.min(wl, wr) - hl - 0.5) { this.tecIn = 0; return; }
     const hits = [], soft = [];
-    for (const p of [[-hwb, -hl + 0.25], [hwb, -hl + 0.25], [-hwb, hl - 0.2], [hwb, hl - 0.2], [-hwb, 0], [hwb, 0], [0, -hl], [0, hl]]) {
+    for (const p of WALL_PTS(hwb, hl)) {
       this.toWorld(p[0], 0, p[1], tmp);
       const X = pos[0] + tmp[0], Z = pos[2] + tmp[2];
       tr.project(X, Z, center, res);
@@ -1881,15 +1884,17 @@ class Vehicle {
       const TA = side > 0 ? TR : TL, tec = TA ? tr.lerpArr(TA, res.i, res.t) : 0;
       // wall normal points back towards the track (horizontal)
       const nx = -side * tr.lerpArr(tr.rx, res.i, res.t), nz = -side * tr.lerpArr(tr.rz, res.i, res.t);
-      if (tec > 0.02 && ad > lim - tec) soft.push({ p, X, Z, rx: tmp[0], rz: tmp[2], nx, nz, comp: Math.min(ad - (lim - tec), tec), i: res.i, side });
-      const pen = ad - lim;
+      if (p[2] && !(tec > 0.02)) continue;   // the outer corners only meet the foam (the concrete keeps its original contact points)
+      if (tec > 0.02 && ad > lim - tec && !p[2]) soft.push({ p, X, Z, rx: tmp[0], rz: tmp[2], nx, nz, comp: Math.min(ad - (lim - tec), tec), i: res.i, side });
+      // the foam only crushes as far as the blocks are drawn squashing (TEC_CRUSH of their depth); past that it stops the car like a wall
+      const stop = tec > 0.02 ? lim - tec * (1 - TEC_CRUSH) : lim, pen = ad - stop;
       if (pen <= 0) continue;
-      hits.push({p,X,Z,nx,nz,pen});
+      hits.push({p,X,Z,nx,nz,pen,foam:tec > 0.02});
     }
     if(hits.length) resolveBarrier(this,hits);
     if (soft.length) {
       const k = 300 * m / soft.length, c = 30 * m / soft.length;   // about 17 rad/s, 0.87 of critical damping: about 7% rebound straight in
-      let vIn = 0;
+      let vIn = 0, tecSq = 0, tecS = null;
       for (const s of soft) {
         const vx = vel[0] + w[1] * s.rz, vz = vel[2] - w[1] * s.rx, vn = vx * s.nx + vz * s.nz;   // vn < 0 while pressing in
         const j = Math.max(0, k * s.comp - c * vn) * dt;
@@ -1898,21 +1903,25 @@ class Vehicle {
         const jt = Math.min(0.12 * j, tl / invM), Jx = s.nx * j - tx / tl * jt, Jz = s.nz * j - tz / tl * jt;
         vel[0] += Jx / m; vel[2] += Jz / m; w[1] += (s.rz * Jx - s.rx * Jz) * 0.45 / this.Iy;   // the foam loads along the car's side, not at one corner: far less spin
         vIn = Math.max(vIn, -vn); this.wallContact = Math.max(this.wallContact, tl * 0.6);
+        if (s.comp > tecSq) { tecSq = s.comp; tecS = s; }
       }
+      // keep the drawn blocks squashed as deep as the car has pushed into them
+      const sqF = Math.min(TEC_CRUSH, tecSq / TEC_DEPTH);
+      if (tecS && sqF > this.tecSq + 0.04) { this.tecSq = sqF; this.events.push({ type: 'tecsq', sq: sqF, i: tecS.i, side: tecS.side }); }
       if (!this.tecIn && vIn > 0.8) {   // first touch: damage reduced by the foam; one event for the blocks and the sound
         const s0 = soft[0], tdir = Math.sign(vel[0] * tr.tx[s0.i] + vel[2] * tr.tz[s0.i]) || 1;
         this.dmg.impact([s0.p[0], 0, s0.p[1]], this.toLocal(s0.nx, 0, s0.nz, [0, 0, 0]), vIn * 0.55, m, 0.1, 1, 'wall');
         this.events.push({ type: 'tecpro', v: vIn, x: s0.X, y: pos[1], z: s0.Z, i: s0.i, side: s0.side, dir: tdir });
       }
       this.tecIn = 1;
-    } else this.tecIn = 0;
+    } else this.tecIn = this.tecSq = 0;
   }
 }
 
 // Planar contact solver. All velocities include rotation at the contact. Solve
 // normal first, then recompute slip under that impulse, so friction cannot add
 // energy on an offset hit. The contact arms for each axis are different.
-function resolveContact(A, B, x, z, nx, nz, friction) {
+function resolveContact(A, B, x, z, nx, nz, friction, eMul = 1) {
   const ax = x - A.pos[0],
     az = z - A.pos[2],
     bx = B ? x - B.pos[0] : 0,
@@ -1930,7 +1939,7 @@ function resolveContact(A, B, x, z, nx, nz, friction) {
     tb = -bz * nz - bx * nx;
   const mn = 1 / (invMass + na * na * ia + nb * nb * ib),
     mt = 1 / (invMass + ta * ta * ia + tb * tb * ib);
-  const e = Math.min(A.dmg.restitution(closing), B ? B.dmg.restitution(closing) : 1);
+  const e = Math.min(A.dmg.restitution(closing), B ? B.dmg.restitution(closing) : 1) * eMul;
   const j = mn * (1 + e) * closing,
     slip = -vx * nz + vz * nx + j * (na * ta * ia + nb * tb * ib);
   const jt = clamp(-slip * mt, -friction * j, friction * j);
@@ -2030,8 +2039,10 @@ function resolveBarrier(v, hits) {
     z = 0,
     nx = 0,
     nz = 0,
-    maxPen = 0;
+    maxPen = 0,
+    foam = true;
   for (const h of hits) {
+    foam = foam && h.foam;
     total += h.pen;
     x += h.X * h.pen;
     z += h.Z * h.pen;
@@ -2046,9 +2057,10 @@ function resolveBarrier(v, hits) {
   nx /= length;
   nz /= length;
   v.wallPt = [x, v.pos[1] - 0.1, z];
-  const hit = resolveContact(v, null, x, z, nx, nz, 0.3);
+  // At the foam's crush limit the blocks have already soaked up most of the blow: little bounce, less damage.
+  const hit = resolveContact(v, null, x, z, nx, nz, 0.3, foam ? 0.25 : 1);
   if (hit) {
-    const { closing, mn, e, slip } = hit;
+    const { mn, e, slip } = hit, closing = foam ? hit.closing * 0.55 : hit.closing;
     v.wallContact = slip;
     const d = v.toLocal(nx, 0, nz, []);
     for (const h of hits) v.dmg.impact([h.p[0], 0, h.p[1]], d, closing, mn, e, h.pen / total, 'wall');
@@ -2217,7 +2229,7 @@ class CarDamage {
 const TIRE = (wmm, aspect, rim) => ({ w: wmm / 1000, r: +(rim * 0.0254 / 2 + (wmm / 1000) * aspect / 100).toFixed(4), rr: +(rim * 0.0254 / 2).toFixed(4) });
 
 /* Handling tune applied to every car: tyre grip and brake capacity relative to the original road-car baseline */
-const HANDLING = { grip: 1.18, brake: 1.25, cgScale: 0.86 };
+const HANDLING = { grip: 1.416, brake: 1.25, cgScale: 0.86 };   // grip raised 20% (from 1.18) on 15 Dec 2026
 
 function peakPowerW(s) {
   const e = s.engine;
@@ -2248,40 +2260,40 @@ function carSpec(o) {
 const CAR_SPECS = [
   carSpec({
     id: 'furia', make: 'Strada', model: 'Furia V12', origin: 'Italy', desc: 'A naturally aspirated V12 behind your shoulders that screams all the way to 9,000 rpm.',
-    layout: 'Mid-engine, RWD', engineName: '6.5 L V12', mass: 1525, wheelbase: 2.70, trackF: 1.68, trackR: 1.63, frontWeight: 0.43, cgHeight: 0.44,
+    layout: 'Mid-engine, AWD', engineName: '6.5 L V12', mass: 1525, wheelbase: 2.70, trackF: 1.68, trackR: 1.63, frontWeight: 0.43, cgHeight: 0.44,
     length: 4.69, width: 2.03, height: 1.14, tireF: TIRE(255, 35, 20), tireR: TIRE(335, 30, 20), susFreqF: 2.3, susFreqR: 2.5, mu: 1.36,
-    cdA: 0.82, clA: 1.43, drive: 'RWD', gears: [3.08, 2.19, 1.69, 1.36, 1.12, 0.93, 0.78], finalDrive: 4.15, brakeTorque: 9000, brakeBias: 0.62, boostGain: 0.35, shiftTime: 0.08,
-    engine: { cyl: 12, idle: 1000, redline: 9000, limiter: 9250, shiftRPM: 8900, launchRPM: 4500, inertia: 0.2, curve: [[1000, 420], [2500, 560], [4000, 640], [5500, 700], [7000, 720], [8250, 700], [9000, 650], [9500, 560]] },
+    cdA: 0.82, clA: 1.43, drive: 'AWD', frontSplit: 0.3, gears: [3.08, 2.19, 1.69, 1.36, 1.12, 0.93, 0.78], finalDrive: 4.15, brakeTorque: 9000, brakeBias: 0.62, boostGain: 0.35, shiftTime: 0.08,
+    engine: { cyl: 12, idle: 1000, redline: 9000, limiter: 9250, shiftRPM: 8900, launchRPM: 4500, inertia: 0.2, curve: [[1000, 420], [2500, 560], [4000, 640], [5500, 690], [6750, 720], [8000, 665], [8500, 636], [9000, 560], [9500, 480]] },
     sound: { kind: 'v12' },
     paint: { name: 'Rosso Corsa', color: [0.42, 0.012, 0.008], metal: 0.2, rough: 0.28 }, rim: { color: [0.06, 0.06, 0.065], spokes: 5 }, caliper: [0.75, 0.55, 0.02],
     body: { noseY: 0.50, hoodY: 0.80, fenderY: 0.86, cowlU: 0.33, roofU0: 0.42, roofU1: 0.58, deckY: 0.98, tailY: 0.95, wing: 1, lights: 'slim', tail: 'y', exhaust: 'center3', sharp: 0.8 }
   }),
   carSpec({
-    id: 'gale', make: 'Halvard', model: 'Gale RS', origin: 'Sweden', desc: '1,100 horsepower in a carbon tub that weighs less than a family hatchback.',
+    id: 'gale', make: 'Halvard', model: 'Gale RS', origin: 'Sweden', desc: '1,600 horsepower in a carbon tub that weighs less than a family hatchback.',
     layout: 'Mid-engine, RWD', engineName: '5.0 L twin-turbo V8', mass: 1420, wheelbase: 2.66, trackF: 1.70, trackR: 1.65, frontWeight: 0.43, cgHeight: 0.42,
     length: 4.60, width: 2.05, height: 1.12, tireF: TIRE(265, 30, 20), tireR: TIRE(345, 30, 21), susFreqF: 2.6, susFreqR: 2.8, arbF: 30000, arbR: 22000, mu: 1.42,
     cdA: 0.86, clA: 2.86, aero: { drs: { drag: 0.1, lift: 0.25 } }, aeroBal: 0.40, drive: 'RWD', gears: [2.98, 2.10, 1.62, 1.30, 1.06, 0.88, 0.74], finalDrive: 3.73, brakeTorque: 9500, boostGain: 0.30, shiftTime: 0.06,
-    engine: { cyl: 8, flat: true, idle: 950, redline: 8500, limiter: 8700, shiftRPM: 8300, launchRPM: 4000, turbo: true, spool: 0.45, inertia: 0.17, curve: [[1000, 500], [2000, 750], [3000, 1050], [4100, 1150], [6000, 1150], [7200, 1100], [8000, 1000], [8700, 850]] },
+    engine: { cyl: 8, flat: true, idle: 950, redline: 8500, limiter: 8700, shiftRPM: 8300, launchRPM: 4000, turbo: true, spool: 0.45, inertia: 0.17, curve: [[1000, 500], [2000, 800], [2700, 1100], [4000, 1400], [5100, 1500], [6500, 1480], [7800, 1440], [8500, 1250], [8700, 1100]] },
     sound: { kind: 'v8flat' },
     paint: { name: 'Frost White', color: [0.78, 0.79, 0.80], metal: 0.0, rough: 0.25 }, rim: { color: [0.02, 0.02, 0.022], metal: 0.4, spokes: 10 }, caliper: [0.02, 0.12, 0.5],
     body: { noseY: 0.48, hoodY: 0.78, fenderY: 0.84, cowlU: 0.34, roofU0: 0.44, roofU1: 0.57, deckY: 0.95, tailY: 0.92, wing: 2, lights: 'slim', tail: 'bar', exhaust: 'center1', sharp: 0.5 }
   }),
   carSpec({
     id: 'arc', make: 'Vireon', model: 'Arc', origin: 'Norway', desc: 'Four motors, 1,900 horsepower, no gearbox and no mercy.',
-    layout: 'Quad-motor, AWD', engineName: '4 electric motors', mass: 2050, wheelbase: 2.75, trackF: 1.72, trackR: 1.70, frontWeight: 0.47, cgHeight: 0.40,
+    layout: 'Quad-motor, AWD', engineName: '4 electric motors', mass: 2300, wheelbase: 2.75, trackF: 1.72, trackR: 1.70, frontWeight: 0.47, cgHeight: 0.40,
     length: 4.75, width: 2.00, height: 1.20, tireF: TIRE(275, 35, 20), tireR: TIRE(315, 30, 21), susFreqF: 2.2, susFreqR: 2.4, arbF: 28000, arbR: 20000, mu: 1.38,
-    cdA: 0.66, clA: 1.69, aeroBal: 0.45, drive: 'AWD', frontSplit: 0.45, gears: [1.0], finalDrive: 6.7, reverseRatio: 1.0, brakeTorque: 11500, brakeBias: 0.58, boostGain: 0.22,
-    engine: { type: 'ev', idle: 0, redline: 20000, limiter: 20500, shiftRPM: 1e9, launchRPM: 0, maxTorque: 2300, maxPower: 1400000, regen: 180, inertia: 0.05 },
+    cdA: 0.66, clA: 1.69, aeroBal: 0.45, drive: 'AWD', frontSplit: 0.45, gears: [1.0], finalDrive: 6.5, reverseRatio: 1.0, brakeTorque: 11500, brakeBias: 0.58, boostGain: 0.22,
+    engine: { type: 'ev', idle: 0, redline: 20000, limiter: 20500, shiftRPM: 1e9, launchRPM: 0, maxTorque: 2360, maxPower: 1408000, regen: 180, inertia: 0.05 },
     sound: { kind: 'ev' },
     paint: { name: 'Voltaic Blue', color: [0.01, 0.07, 0.4], metal: 0.8, rough: 0.18 }, rim: { color: [0.12, 0.12, 0.13], metal: 1.0, rough: 0.3, spokes: 14 }, caliper: [0.05, 0.6, 0.7],
     body: { noseY: 0.52, hoodY: 0.82, fenderY: 0.86, cowlU: 0.32, roofU0: 0.43, roofU1: 0.62, deckY: 0.98, tailY: 0.96, wing: 3, sideIntake: 0, lights: 'bar', tail: 'bar', exhaust: 'none', sharp: 0.2 }
   }),
   carSpec({
-    id: 'lumiere', make: 'Moreau', model: 'Lumière', origin: 'France', desc: 'A hybrid V8 with an electric motor on each axle. Low, wide and built to go beyond 420 km/h.',
-    layout: 'Mid-engine hybrid, AWD', engineName: '4.6 L V8 hybrid, two electric motors', mass: 1995, wheelbase: 2.71, trackF: 1.74, trackR: 1.67, frontWeight: 0.43, cgHeight: 0.46,
+    id: 'lumiere', make: 'Moreau', model: 'Lumière', origin: 'France', desc: 'A V16 hybrid with three electric motors. Low, wide and built to go beyond 420 km/h.',
+    layout: 'Mid-engine hybrid, AWD', engineName: '8.3 L V16 hybrid, three electric motors', mass: 1995, wheelbase: 2.71, trackF: 1.74, trackR: 1.67, frontWeight: 0.43, cgHeight: 0.46,
     length: 4.54, width: 2.04, height: 1.21, tireF: TIRE(285, 30, 20), tireR: TIRE(355, 25, 21), susFreqF: 2.0, susFreqR: 2.2, arbF: 30000, arbR: 24000, mu: 1.33,
-    cdA: 0.85, clA: 1.3, aero: { airbrake: { drag: 0.6, lift: 0.35 } }, drive: 'AWD', frontSplit: 0.35, gears: [3.18, 2.26, 1.68, 1.29, 1.03, 0.84, 0.69], finalDrive: 3.1, brakeTorque: 11500, boostGain: 0.25,
-    engine: { cyl: 8, idle: 900, redline: 6800, limiter: 7000, shiftRPM: 6650, launchRPM: 3200, turbo: true, spool: 0.6, inertia: 0.30, fric0: 40, fric1: 12, curve: [[1000, 700], [2000, 1300], [2500, 1600], [5500, 1600], [6200, 1550], [6800, 1420], [7000, 1300]] },
+    cdA: 0.72, clA: 1.3, aero: { airbrake: { drag: 0.6, lift: 0.35 } }, drive: 'AWD', frontSplit: 0.35, gears: [3.18, 2.26, 1.68, 1.29, 1.03, 0.84, 0.69], finalDrive: 2.95, brakeTorque: 11500, boostGain: 0.25,
+    engine: { cyl: 8, idle: 900, redline: 6800, limiter: 7000, shiftRPM: 6650, launchRPM: 3200, turbo: true, spool: 0.6, inertia: 0.30, fric0: 40, fric1: 12, curve: [[1000, 915], [2000, 1700], [2500, 2095], [5500, 2095], [6200, 2030], [6800, 1860], [7000, 1700]] },
     sound: { kind: 'v8flat' },
     paint: { name: 'Rose Lumière', color: [0.88, 0.5, 0.58], metal: 0.3, rough: 0.24 }, rim: { color: [0.09, 0.095, 0.105], metal: 0.9, rough: 0.3, spokes: 6 }, caliper: [0.6, 0.6, 0.62],
     body: { noseY: 0.56, hoodY: 0.86, fenderY: 0.92, cowlU: 0.35, roofU0: 0.45, roofU1: 0.58, deckY: 1.04, tailY: 1.0, wing: 3, lights: 'quad', tail: 'bar', exhaust: 'center1', sharp: 0.2 }
@@ -2291,37 +2303,37 @@ const CAR_SPECS = [
     layout: 'Front-mid engine, RWD', engineName: '5.2 L twin-turbo V12', mass: 1690, wheelbase: 2.80, trackF: 1.67, trackR: 1.64, frontWeight: 0.51, cgHeight: 0.47,
     length: 4.75, width: 1.99, height: 1.27, tireF: TIRE(255, 35, 21), tireR: TIRE(315, 30, 21), susFreqF: 1.9, susFreqR: 2.1, arbF: 24000, arbR: 16000, mu: 1.34,
     cdA: 0.80, clA: 0.95, aeroBal: 0.47, drive: 'RWD', gears: [5.0, 3.2, 2.14, 1.72, 1.31, 1.0, 0.82, 0.64], finalDrive: 3.0, brakeTorque: 9000, brakeBias: 0.62, boostGain: 0.35, shiftTime: 0.12,
-    engine: { cyl: 12, idle: 750, redline: 7000, limiter: 7200, shiftRPM: 6800, launchRPM: 3000, turbo: true, spool: 0.5, inertia: 0.25, curve: [[1000, 550], [1800, 850], [2500, 900], [5000, 900], [6000, 850], [6500, 800], [7200, 700]] },
+    engine: { cyl: 12, idle: 750, redline: 7000, limiter: 7200, shiftRPM: 6800, launchRPM: 3000, turbo: true, spool: 0.5, inertia: 0.25, curve: [[1000, 550], [1800, 850], [2500, 900], [5000, 900], [6000, 850], [6500, 780], [7200, 700]] },
     sound: { kind: 'v12' },
     paint: { name: 'Racing Green', color: [0.01, 0.075, 0.035], metal: 0.75, rough: 0.22 }, rim: { color: [0.13, 0.13, 0.14], metal: 1.0, rough: 0.35, spokes: 10 }, caliper: [0.5, 0.32, 0.12],
     body: { noseY: 0.62, hoodY: 0.95, fenderY: 0.98, cowlU: 0.48, roofU0: 0.56, roofU1: 0.70, deckY: 1.02, tailY: 0.98, wing: 1, sideIntake: 0, lights: 'slim', tail: 'round', exhaust: 'quad', sharp: 0.3, frontEngine: true }
   }),
   carSpec({
     id: 'raiden', make: 'Kaito', model: 'Raiden', origin: 'Japan', desc: 'Twin-turbo V6 with an electric front axle. Sharp, precise and relentless.',
-    layout: 'Mid-engine hybrid, AWD', engineName: '3.5 L twin-turbo V6 hybrid', mass: 1725, wheelbase: 2.63, trackF: 1.66, trackR: 1.65, frontWeight: 0.42, cgHeight: 0.43,
+    layout: 'Mid-engine hybrid, AWD', engineName: '3.5 L twin-turbo V6 hybrid', mass: 1796, wheelbase: 2.63, trackF: 1.66, trackR: 1.65, frontWeight: 0.42, cgHeight: 0.43,
     length: 4.49, width: 1.98, height: 1.21, tireF: TIRE(245, 35, 19), tireR: TIRE(305, 30, 20), susFreqF: 2.3, susFreqR: 2.5, arbF: 26000, arbR: 20000, mu: 1.37,
-    cdA: 0.74, clA: 1.56, aero: { drs: { drag: 0.08, lift: 0.2 } }, aeroBal: 0.43, drive: 'AWD', frontSplit: 0.4, gears: [3.36, 2.24, 1.66, 1.30, 1.04, 0.84, 0.69], finalDrive: 3.9, brakeTorque: 9500, boostGain: 0.35,
-    engine: { cyl: 6, idle: 950, redline: 7600, limiter: 7800, shiftRPM: 7400, launchRPM: 3800, turbo: true, spool: 0.35, hybridT: 250, inertia: 0.15, curve: [[1000, 380], [2000, 520], [2800, 640], [6500, 640], [7200, 600], [7800, 520]] },
+    cdA: 0.74, clA: 1.56, aero: { drs: { drag: 0.08, lift: 0.2 } }, aeroBal: 0.43, drive: 'AWD', frontSplit: 0.4, gears: [3.36, 2.24, 1.66, 1.30, 1.04, 0.84, 0.69], finalDrive: 4.8, brakeTorque: 9500, boostGain: 0.35,
+    engine: { cyl: 6, idle: 950, redline: 7600, limiter: 7800, shiftRPM: 7400, launchRPM: 3800, turbo: true, spool: 0.35, hybridT: 225, inertia: 0.15, curve: [[1000, 340], [2000, 465], [2800, 573], [6500, 573], [7200, 537], [7800, 465]] },
     sound: { kind: 'v6' },
     paint: { name: 'Graphite Grey', color: [0.105, 0.105, 0.105], metal: 0.58, rough: 0.26 }, rim: { color: [0.30, 0.19, 0.07], metal: 1.0, rough: 0.3, spokes: 7 }, caliper: [0.55, 0.02, 0.02],
     body: { noseY: 0.56, hoodY: 0.84, fenderY: 0.88, cowlU: 0.35, roofU0: 0.44, roofU1: 0.58, deckY: 1.0, tailY: 0.98, wing: 1, lights: 'slim', tail: 'bar', exhaust: 'quad', sharp: 0.6 }
   }),
   carSpec({
-    id: 'halo', make: 'Ardent', model: 'Halo', origin: 'England', desc: 'Featherweight twin-turbo V8 with active aero. Pure, sharp and analogue.',
-    layout: 'Mid-engine, RWD', engineName: '4.0 L twin-turbo V8', mass: 1340, wheelbase: 2.67, trackF: 1.67, trackR: 1.62, frontWeight: 0.42, cgHeight: 0.42,
+    id: 'halo', make: 'Ardent', model: 'Halo', origin: 'England', desc: 'Featherweight V12 hybrid with active aero. Pure, sharp and screaming.',
+    layout: 'Mid-engine, RWD', engineName: '6.5 L V12 hybrid', mass: 1030, wheelbase: 2.67, trackF: 1.67, trackR: 1.62, frontWeight: 0.42, cgHeight: 0.42,
     length: 4.54, width: 1.93, height: 1.18, tireF: TIRE(245, 35, 19), tireR: TIRE(305, 30, 20), susFreqF: 2.4, susFreqR: 2.6, arbF: 24000, arbR: 18000, mu: 1.38,
     cdA: 0.74, clA: 2.08, aero: { airbrake: { drag: 0.6, lift: 0.35 } }, drive: 'RWD', gears: [3.98, 2.61, 1.91, 1.48, 1.16, 0.91, 0.69], finalDrive: 3.9, brakeTorque: 8500, boostGain: 0.35, shiftTime: 0.07,
-    engine: { cyl: 8, flat: true, idle: 1000, redline: 8100, limiter: 8300, shiftRPM: 7900, launchRPM: 4000, turbo: true, spool: 0.4, inertia: 0.12, curve: [[1000, 350], [2000, 600], [3000, 770], [5500, 770], [6500, 770], [7500, 700], [8300, 620]] },
+    engine: { cyl: 8, flat: true, idle: 1000, redline: 8100, limiter: 8300, shiftRPM: 7900, launchRPM: 4000, turbo: true, spool: 0.4, inertia: 0.12, curve: [[1000, 450], [2000, 780], [3000, 1000], [5500, 1060], [6500, 1100], [7500, 1060], [8000, 1035], [8300, 960]] },
     sound: { kind: 'v8flat' },
     paint: { name: 'Papaya', color: [0.85, 0.22, 0.012], metal: 0.05, rough: 0.26 }, rim: { color: [0.02, 0.02, 0.022], metal: 0.4, spokes: 5 }, caliper: [0.02, 0.02, 0.02],
     body: { noseY: 0.50, hoodY: 0.80, fenderY: 0.85, cowlU: 0.32, roofU0: 0.43, roofU1: 0.56, deckY: 0.98, tailY: 0.96, wing: 3, lights: 'slim', tail: 'bar', exhaust: 'twin', sharp: 0.3 }
   }),
   carSpec({
-    id: 'outlaw', make: 'Ridgeback', model: 'Outlaw', origin: 'USA', desc: 'Six litres, two turbos, rear-wheel drive. Bring talent.',
-    layout: 'Mid-engine, RWD', engineName: '6.0 L twin-turbo V8', mass: 1480, wheelbase: 2.71, trackF: 1.70, trackR: 1.68, frontWeight: 0.45, cgHeight: 0.45,
+    id: 'outlaw', make: 'Ridgeback', model: 'Outlaw', origin: 'USA', desc: 'Five and a half litres, flat-plane crank, rear-wheel drive. Bring talent.',
+    layout: 'Mid-engine, RWD', engineName: '5.5 L flat-plane V8', mass: 1632, wheelbase: 2.71, trackF: 1.70, trackR: 1.68, frontWeight: 0.45, cgHeight: 0.45,
     length: 4.62, width: 2.02, height: 1.14, tireF: TIRE(265, 35, 19), tireR: TIRE(345, 30, 20), susFreqF: 2.2, susFreqR: 2.4, arbF: 26000, arbR: 18000, mu: 1.35,
-    cdA: 0.84, clA: 2.08, aeroBal: 0.40, drive: 'RWD', gears: [2.97, 2.07, 1.43, 1.00, 0.84, 0.70, 0.56], finalDrive: 4.1, brakeTorque: 9500, boostGain: 0.30,
-    engine: { cyl: 8, flat: false, idle: 800, redline: 7600, limiter: 7800, shiftRPM: 7400, launchRPM: 3500, turbo: true, spool: 0.55, inertia: 0.22, curve: [[1000, 550], [2000, 900], [3000, 1180], [4800, 1220], [6000, 1180], [7000, 1080], [7800, 950]] },
+    cdA: 0.77, clA: 2.08, aeroBal: 0.40, drive: 'RWD', gears: [2.97, 2.07, 1.43, 1.00, 0.84, 0.70, 0.56], finalDrive: 4.6, brakeTorque: 9500, boostGain: 0.30,
+    engine: { cyl: 8, flat: false, idle: 800, redline: 7600, limiter: 7800, shiftRPM: 7400, launchRPM: 3500, turbo: true, spool: 0.55, inertia: 0.22, curve: [[1000, 360], [2000, 520], [3000, 590], [4800, 623], [6000, 640], [7000, 640], [7400, 640], [7800, 600]] },
     sound: { kind: 'v8cross' },
     paint: { name: 'Exposed Carbon Fibre', color: [0.025, 0.028, 0.033], metal: 0.34, rough: 0.36, clear: 1 }, rim: { color: [0.16, 0.12, 0.07], metal: 1.0, rough: 0.35, spokes: 6 }, caliper: [0.85, 0.3, 0.02],
     body: { noseY: 0.54, hoodY: 0.82, fenderY: 0.90, cowlU: 0.34, roofU0: 0.44, roofU1: 0.58, deckY: 1.0, tailY: 0.98, wing: 2, lights: 'quad', tail: 'round', exhaust: 'quad', sharp: 0.7 }
@@ -3908,7 +3920,21 @@ function buildTrackside(tr, env, group) {
     });
     if (touched) tecMesh.instanceMatrix.needsUpdate = true;
   };
-  return { tecpro: tec.length, posts: posts.length, hit };
+  // while a car presses in, squash the blocks it is touching at least as deep as the physics lets it go
+  const squash = ev => {
+    if (!tecMesh) return;
+    const R = Math.max(2, Math.round(2.6 / tr.ds)); let touched = false;
+    tec.forEach((b, k) => {
+      if (b[6] !== ev.side) return; let di = Math.abs(b[5] - ev.i); di = Math.min(di, N - di); if (di > R) return;
+      const o = off[k], want = clamp(ev.sq * (1 - 0.5 * di / R) + 0.05, 0, 0.45); if (want <= o.sq) return;
+      o.sq = want;
+      const i = b[5], back = b[4] * o.sq / 2;
+      v.set(b[0] + tr.tx[i] * o.s + tr.rx[i] * b[6] * back, b[1], b[2] + tr.tz[i] * o.s + tr.rz[i] * b[6] * back); q.setFromAxisAngle(up, b[3] + o.yaw); sc2.set(1, 1, b[4] * (1 - o.sq));
+      m4.compose(v, q, sc2); tecMesh.setMatrixAt(k, m4); touched = true;
+    });
+    if (touched) tecMesh.instanceMatrix.needsUpdate = true;
+  };
+  return { tecpro: tec.length, posts: posts.length, hit, squash };
 }
 
 /* Reflection probes: render the finished world (no cars) into a cube map at points around the lap */
@@ -14283,7 +14309,8 @@ const QUALITY = {
   high: { scale: 1.0, msaa: 4, shadow: 2048, trees: 1.0, maxTrees: 30000, dpr: 1, grass: 34, treeDist: 1400 },
   ultra: { scale: 1.0, msaa: 4, shadow: 4096, trees: 1.3, maxTrees: 45000, dpr: 1.5, grass: 44, treeDist: 2200 }
 };
-const CAR_STATS = { furia: [2.39, 358], gale: [2.09, 393], arc: [1.66, 400], lumiere: [2.05, 419], sovereign: [2.99, 345], raiden: [2.73, 342], halo: [2.31, 356], outlaw: [2.27, 386] };
+// measured in the game's own physics (full throttle, no boost, Lumen Ring main straight), 15 Dec 2026
+const CAR_STATS = { furia: [2.38, 349], gale: [1.90, 427], arc: [1.74, 412], lumiere: [1.86, 437], sovereign: [2.79, 316], raiden: [3.00, 297], halo: [2.08, 395], outlaw: [3.12, 318] };
 const CAR_CODE = { furia: 'FUR', gale: 'GAL', arc: 'ARC', lumiere: 'LUM', sovereign: 'SOV', raiden: 'RAI', halo: 'HAL', outlaw: 'OUT' };
 const GRADE = { ring: { lift: [0.004, 0.006, 0.01], gain: [0.99, 1.0, 0.98] }, coast: { lift: [0.004, 0.007, 0.011], gain: [1.0, 0.99, 0.96] }, alpine: { lift: [0.004, 0.006, 0.01], gain: [0.98, 1.0, 1.0] }, canyon: { lift: [0.008, 0.005, 0.003], gain: [1.03, 0.99, 0.93] } };
 const CAM_MODES = ['chase', 'near', 'hood', 'bumper', 'tv', 'heli'];
@@ -14922,6 +14949,7 @@ const Game = {
     for (const c of this.cars) {
       const v = c.v, R = v.R;
       for (const ev of v.events) if (c === tgt) { if (ev.type === 'crunch') { this.shake = Math.min(2.4, this.shake + 0.4 + ev.depth * 5); this.audio.event('crunch', clamp(ev.depth * 6 + ev.v / 30, 0.25, 1.5)); this.audio.event('impact', 4 + ev.v * 0.4); } else if (ev.type === 'glass') this.audio.event('glass', 1); if (ev.type === 'impact') { this.shake = Math.min(1.5, this.shake + ev.v * 0.08); this.audio.event('impact', ev.v); } else if (ev.type === 'upshift') this.audio.event('shift'); }
+      for (const ev of v.events) if (ev.type === 'tecsq') { const TS = this.world.trackside; if (TS && TS.squash) TS.squash(ev); }
       for (const ev of v.events) if (ev.type === 'tecpro') { const TS = this.world.trackside; if (TS && TS.hit) TS.hit(ev); if (c === tgt) { this.shake = Math.min(1.2, this.shake + ev.v * 0.05); this.audio.event('impact', 2 + ev.v * 0.25); } }
       v.events.length = 0;
       for (let k = 0; k < 4; k++) {
