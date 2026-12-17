@@ -4211,17 +4211,22 @@ function buildTrackside(tr, env, group) {
   };
   // while a car presses in, squash the blocks it is touching at least as deep as the physics lets it go
   const squash = ev => {
-    if (!tecMesh) return;
-    const R = Math.max(2, Math.round(2.6 / tr.ds)); let touched = false;
+    if (!blocks.length) return;
+    const R = Math.max(2, Math.round(2.6 / tr.ds));
     tec.forEach((b, k) => {
       if (b[6] !== ev.side) return; let di = Math.abs(b[5] - ev.i); di = Math.min(di, N - di); if (di > R) return;
       const o = off[k], want = clamp(ev.sq * (1 - 0.5 * di / R) + 0.05, 0, 0.45); if (want <= o.sq) return;
       o.sq = want;
       const i = b[5], back = b[4] * o.sq / 2;
       v.set(b[0] + tr.tx[i] * o.s + tr.rx[i] * b[6] * back, b[1], b[2] + tr.tz[i] * o.s + tr.rz[i] * b[6] * back); q.setFromAxisAngle(up, b[3] + o.yaw); sc2.set(1, 1, b[4] * (1 - o.sq));
-      m4.compose(v, q, sc2); tecMesh.setMatrixAt(k, m4); touched = true;
+      const batch = owners[k];
+      batch.mesh.setMatrixAt(k - batch.first, m4.compose(v, q, sc2));
+      batch.dirty = true;
     });
-    if (touched) tecMesh.instanceMatrix.needsUpdate = true;
+    for (const batch of blocks) if (batch.dirty) {
+      batch.mesh.instanceMatrix.needsUpdate = true;
+      batch.dirty = false;
+    }
   };
   return { tecpro: tec.length, posts: posts.length, hit, squash };
 }
