@@ -14221,6 +14221,7 @@ class WSRoom {
       for (const [id, p, at] of m.members) { const old = this.map.get(id); next.set(id, this.mk(id, p || {}, old && JSON.stringify(old.presence.k) === JSON.stringify((p || {}).k) ? old.updatedAt : stamp(at))); } this.map = next; }
     else if (m.t === 'ps' && Array.isArray(m.u)) { this.hostId = m.host; for (const [id, p, at] of m.u) if (id !== this.id) this.map.set(id, this.mk(id, p || {}, stamp(at))); }
     else if (m.t === 'err') this.lastErr = String(m.code || 'error');
+    else if (m.t === 'lb' || m.t === 'lapped') { this.onBoard?.(m); return; }
     else if (m.t === 'list' && Array.isArray(m.rooms)) { this.pubList = m.rooms.filter(r => Array.isArray(r) && typeof r[0] === 'string').slice(0, 50); this.pubAt = now; }
     else return;
     if (this.id != null) this.map.set(this.id, this.mk(this.id, this.mine, (this.map.get(this.id) || {}).updatedAt || now));
@@ -14246,7 +14247,8 @@ const NET = {
     this.game = game; this.renderPanel();
     let room = null, user = null;
     this.myName = NET.clean((game.settings && game.settings.mpName) || ''); this.newName = !this.myName;
-    this.autoName = ['Apex', 'Turbo', 'Nitro', 'Clutch', 'Piston', 'Drift', 'Comet', 'Sprint'][Math.floor(Math.random() * 8)] + (10 + Math.floor(Math.random() * 90));   // a first-timer never has to type before racing
+    this.autoName = this.clean(store.get('autoname', '')) || ['Apex', 'Turbo', 'Nitro', 'Clutch', 'Piston', 'Drift', 'Comet', 'Sprint'][Math.floor(Math.random() * 8)] + (10 + Math.floor(Math.random() * 90));   // a first-timer never has to type before racing
+    store.set('autoname', this.autoName);   // the same on every visit: it may be on the leaderboard
     if (!this.myName) this.myName = this.autoName;
     if (window.SS_WS && typeof WebSocket !== 'undefined') room = new WSRoom(window.SS_WS);   // multiplayer runs on the hosted version, through its own server
     this.room = room; this.user = user;
@@ -16471,7 +16473,7 @@ const Game = {
         if (c.sPrev > L * 0.75 && s < L * 0.25) {
           if (c.lap === 0) { c.lap = 1; c.lapStart = this.raceTime; c.half = false; }
           else if (c.half && !c.finished) {
-            const lt = this.raceTime - c.lapStart; c.laps.push(lt); c.best = Math.min(c.best, lt); c.lap++; c.lapStart = this.raceTime; c.half = false;
+            const lt = this.raceTime - c.lapStart; c.laps.push(lt); c.best = Math.min(c.best, lt); if (c.player) this.newBest = !c.ai && !this.spectate && !this.auto && !this.driveProfile && this.saveLap(c, lt); c.lap++; c.lapStart = this.raceTime; c.half = false;
             if (c.lap > this.settings.laps) { c.finished = true; c.finishTime = this.raceTime; if (c.player) this.onPlayerFinish(); }
             else if (c.player) this.onPlayerLap(lt);
           }
@@ -16483,10 +16485,16 @@ const Game = {
       if (c.player && live) { const R = c.v.R, f = -(R[2] * tr.tx[r.i] + R[8] * tr.tz[r.i]); this.wrongWay = c.v.speed > 4 && f < -0.4 ? this.wrongWay + dt : 0; }
     }
   },
-  onPlayerLap(lt) {
-    const p = this.player, laps = this.settings.laps, key = 'best_' + this.track.def.id + '_' + p.spec.id, prev = store.get(key, null);
+  /* every lap the player drove, the last one included; true if it beat an earlier one */
+  saveLap(c, lt) {
+    const key = 'best_' + this.track.def.id + '_' + c.spec.id, prev = store.get(key, null);
     if (prev === null || lt < prev) store.set(key, lt);
-    this.flash((p.lap === laps ? 'Final lap. ' : 'Lap ' + p.lap + ' of ' + laps + '. ') + 'Last lap ' + fmtT(lt) + (prev !== null && lt < prev ? ', new best' : ''), 2.6);
+    LB.lap(this.track.def.id, c.spec.id, lt);
+    return prev !== null && lt < prev;
+  },
+  onPlayerLap(lt) {
+    const p = this.player, laps = this.settings.laps;
+    this.flash((p.lap === laps ? 'Final lap. ' : 'Lap ' + p.lap + ' of ' + laps + '. ') + 'Last lap ' + fmtT(lt) + (this.newBest ? ', new best' : ''), 2.6);
   },
   onPlayerFinish() {
     const pos = this.ranking().indexOf(this.player) + 1;
@@ -17558,7 +17566,7 @@ if (typeof window !== 'undefined' && window.ssTitleShell) {
   }
 
   function openTitle() {
-    if (shell.active || shell.options || $('ssSettings')?.open || Game.state !== 'menu' || Game.setupOpen || menu.classList.contains('hidden')) return;
+    if (shell.active || shell.options || $('ssSettings')?.open || $('ssBoard')?.open || Game.state !== 'menu' || Game.setupOpen || menu.classList.contains('hidden')) return;
     releaseControls(Game);
     root.dataset.ssTitle = '';
     if (NET.lobby) lobby.observe(menu, { attributes: true, attributeFilter: ['class'] });
@@ -17643,7 +17651,7 @@ if (typeof window !== 'undefined' && window.ssTitleShell) {
       if (e.key === 'Escape') { e.preventDefault(); closeNative(); }
       return;
     }
-    if ($('ssSettings')?.open || shell.options || shell.active || Game.state !== 'menu' || Game.setupOpen || menu.classList.contains('hidden')) return;
+    if ($('ssSettings')?.open || $('ssBoard')?.open || shell.options || shell.active || Game.state !== 'menu' || Game.setupOpen || menu.classList.contains('hidden')) return;
     if (e.key === 'Escape' && !e.repeat) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -18993,6 +19001,193 @@ if (typeof window !== 'undefined' && window.ssTitleShell) {
     #ssSettings .ss-switch {display:none}
     #ssSettings #ssGuide [aria-pressed=true] {border-color:Highlight}
   }`;
+})();
+/* ==== Global leaderboards: best laps per circuit and car, kept by the race server (boards.js there). ====
+   Every lap the player drives themselves is sent, in any kind of race. Laps wait in this browser until the server
+   confirms them, so a dropped connection loses nothing. An older or unreachable server simply never answers. */
+const LB = {
+  id: '', wait: {}, sent: {}, rank: null, data: null, trk: '', car: '', timer: null, room: null,
+  start(room) {
+    if (!room || this.room) return;
+    this.room = room; this.wait = store.get('lbwait', {}) || {};
+    this.id = store.get('lbid', '');
+    if (!/^[a-z0-9]{16,40}$/.test(this.id)) { this.id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''); store.set('lbid', this.id); }
+    room.onBoard = m => this.got(m);
+    room.onConnection(up => { if (up) { this.sent = {}; this.flush(); if (this.open) this.ask(); } this.draw?.(); });
+  },
+  name() { return (NET.myName || NET.autoName || 'Driver').slice(0, 20); },
+  lap(trk, car, lt) {
+    const ms = Math.round(lt * 1000), key = trk + '/' + car;
+    if (!this.room || !(ms > 0)) return;
+    if (!(this.wait[key] <= ms)) { this.wait[key] = ms; store.set('lbwait', this.wait); delete this.sent[key]; }
+    this.flush();
+  },
+  flush() {
+    if (!this.room?.connected()) return;
+    for (const key in this.wait) {
+      if (Date.now() - (this.sent[key] || 0) < 15000) continue;
+      const [trk, car] = key.split('/');
+      this.sent[key] = Date.now(); this.room.send({ t: 'lap', id: this.id, n: this.name(), trk, car, ms: this.wait[key] });
+    }
+  },
+  got(m) {
+    if (m.t === 'lb') { if (m.trk === this.trk && (m.car || '') === this.car && Array.isArray(m.rows)) { this.data = m; this.draw?.(); } return; }
+    const key = m.trk + '/' + m.car;
+    if (!m.ok && m.why === 'slow') return;   // sending too fast: it stays waiting and goes with the next lap or visit
+    if (this.wait[key] === m.sent) { delete this.wait[key]; store.set('lbwait', this.wait); }
+    if (m.ok && m.rank > 0 && Game.track?.def.id === m.trk) { this.rank = { trk: m.trk, rank: m.rank }; this.label?.(); }
+    if (this.open) this.ask();
+  },
+  ask() { this.room?.send({ t: 'lb', id: this.id, trk: this.trk, car: this.car }); },
+};
+(() => {
+  if (typeof document === 'undefined' || !document.head || !window.addEventListener || !$('results')) return;
+  const init = NET.init;
+  NET.init = function (...a) { const r = init.apply(this, a); LB.start(this.room); return r; };   // the connection exists as soon as init is called
+
+  const cup = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v7a5 5 0 0 1-10 0zM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4M12 15v4M8 21h8"/></svg>';
+  const style = document.createElement('style');
+  style.textContent = `
+  #ssBoard {position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;color-scheme:dark;cursor:auto;
+    color:var(--ss-ink);background:linear-gradient(115deg,#1c2024 0,#101215 58%,#14171b);font:400 16px/1.4 var(--ss-font)}
+  #ssBoard[open] {display:flex;flex-direction:column}
+  #ssBoard::backdrop {background:#101215}
+  #ssBoard :is(button,select,input) {min-height:44px;padding:6px 14px;border:1px solid #454a50;border-radius:4px;background:#22262a;color:inherit;font:600 16px/1.2 var(--ss-font)}
+  #ssBoard :is(button,select):hover {border-color:var(--ss-amber)}
+  #ssBoard :focus-visible {outline:3px solid var(--ss-amber);outline-offset:2px}
+  #ssBoard header {flex:none;display:flex;align-items:center;gap:18px;border-bottom:1px solid #363a3e;background:#101215;
+    padding:calc(10px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) 10px max(20px,env(safe-area-inset-left,0px))}
+  #ssBoard h2 {margin:0;font:700 clamp(25px,3vw,40px)/1 var(--ss-display);text-transform:uppercase;letter-spacing:.02em}
+  #ssBoard .lb-in {width:100%;max-width:820px;margin:0 auto;padding-inline:max(16px,env(safe-area-inset-left,0px))}
+  #ssBoard .lb-top {flex:none;padding-block:14px 10px;display:flex;flex-wrap:wrap;gap:10px}
+  #ssBoard .lb-tabs {flex:1 1 380px;display:flex;gap:4px;padding:4px;border-radius:5px;background:#0d0f11}
+  #ssBoard .lb-tabs button {flex:1;padding:4px 6px;border-color:transparent;background:none;color:#cbced0;font:600 18px/1.1 var(--ss-display)}
+  #ssBoard .lb-tabs [aria-pressed=true] {background:var(--ss-amber);color:var(--ss-on-amber)}
+  #ssBoard .lb-tabs [aria-pressed=true]:focus-visible {outline-color:var(--ss-ink)}
+  #ssBoard .lb-top select {flex:1 1 170px;min-height:52px}
+  #ssBoard .lb-scroll {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-color:#6f7377 #15171a}
+  #ssBoard ol {list-style:none;margin:0;padding:0}
+  #ssBoard :is(li,.lb-me) {display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:12px;padding:9px 12px;border-bottom:1px solid #2d3135;font-variant-numeric:tabular-nums}
+  #ssBoard .lb-n {font:700 22px/1 var(--ss-display);color:var(--ss-muted)}
+  #ssBoard li:nth-child(-n+3) .lb-n {color:var(--ss-amber)}
+  #ssBoard .lb-who {min-width:0;font-weight:600;overflow-wrap:anywhere}
+  #ssBoard .lb-who small {display:block;font:400 14px/1.3 var(--ss-font);color:var(--ss-muted)}
+  #ssBoard .lb-t {font:700 23px/1 var(--ss-display)}
+  #ssBoard .you {background:#2c281f;box-shadow:inset 0 0 0 1px var(--ss-amber);border-radius:4px}
+  #ssBoard .lb-msg {margin:0;padding:34px 12px;color:var(--ss-muted);text-align:center}
+  #ssBoard footer {flex:none;border-top:1px solid #363a3e;background:#16191b;padding-block:10px calc(10px + env(safe-area-inset-bottom,0px))}
+  #ssBoard form {display:flex;align-items:center;gap:10px}
+  #ssBoard form label {flex:none;color:var(--ss-muted);font-size:15px}
+  #ssBoard form input {flex:1;min-width:0;max-width:300px}
+  #ssBoard [role=status] {font-size:14px;color:var(--ss-muted)}
+  #ssBoard [hidden] {display:none}
+  #ssTitleBoard {position:absolute;top:var(--ss-top);right:calc(var(--ss-right) + 134px)}
+  #ssTitle.failed #ssTitleBoard,[data-ss-title] #ssTitle[inert] #ssTitleBoard {display:none}
+  #results #rBoard {display:inline-flex;align-items:center;justify-content:center;gap:8px}
+  #results #rBoard svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+  #setup.rs-screen h3 .rs-board {margin:-14px 0 -14px auto;min-height:44px;padding:0;border:0;background:none;color:var(--accent);font:600 16px/1 var(--type);letter-spacing:.02em;text-transform:none;display:inline-flex;align-items:center;gap:7px}
+  #setup.rs-screen h3 .rs-board:hover {text-decoration:underline;text-underline-offset:4px}
+  @media(max-width:540px) {
+    #ssTitleBoard {right:calc(var(--ss-right) + 122px);width:44px;padding:0!important}#ssTitleBoard span {display:none}
+    #ssBoard .lb-tabs button {font-size:16px}#ssBoard form label {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    #ssBoard :is(li,.lb-me) {grid-template-columns:38px minmax(0,1fr) auto;padding-inline:8px;gap:8px}
+  }
+  @media(max-height:540px) {
+    #ssBoard header {padding-block:4px}#ssBoard .lb-top {padding-block:6px;flex-wrap:nowrap}#ssBoard .lb-top select {min-height:44px;flex:0 1 170px}#ssBoard footer {padding-block:4px}
+    #ssBoard .lb-tabs button {min-height:38px}#ssBoard :is(li,.lb-me) {padding-block:5px}
+  }`;
+  document.head.append(style);
+
+  const box = document.createElement('dialog');
+  box.id = 'ssBoard'; box.setAttribute('aria-labelledby', 'lbTitle');
+  box.innerHTML = `<header><button type="button" id="lbBack">Back</button><h2 id="lbTitle">Leaderboard</h2></header>
+    <div class="lb-in lb-top"><div class="lb-tabs" role="group" aria-label="Circuit"></div><select id="lbCar" aria-label="Car"><option value="">All cars</option></select></div>
+    <div class="lb-scroll"><div class="lb-in"><ol id="lbRows"></ol><p class="lb-msg" id="lbMsg"></p></div></div>
+    <footer><div class="lb-in"><div class="lb-me you" id="lbMe" hidden></div>
+      <form id="lbForm" novalidate><label for="lbName">Your name</label><input id="lbName" maxlength="20" autocomplete="nickname" spellcheck="false" aria-label="Your name on the leaderboard"><button type="submit">Save</button><span role="status" id="lbSaved"></span></form></div></footer>`;
+  document.body.append(box);
+  const tabs = TRACK_DEFS.map(d => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = d.name;
+    b.onclick = () => pick(d.id, LB.car); box.querySelector('.lb-tabs').append(b); return b;
+  });
+  for (const s of CAR_SPECS) $('lbCar').add(new Option(s.make + ' ' + s.model, s.id));
+  $('lbCar').onchange = () => pick(LB.trk, $('lbCar').value);
+
+  function pick(trk, car) {
+    LB.trk = trk; LB.car = car; LB.data = null; $('lbCar').value = car; LB.askedAt = Date.now();
+    tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(TRACK_DEFS[i].id === trk)));
+    box.querySelector('.lb-scroll').scrollTop = 0; LB.ask(); draw();
+  }
+  function fill(el, place, [name, car, ms, mine]) {
+    const add = (cls, text) => { const s = document.createElement('span'); s.className = cls; s.textContent = text; el.append(s); return s; };
+    const spec = CAR_SPECS.find(c => c.id === car);
+    el.classList.toggle('you', !!mine); add('lb-n', place);
+    const who = add('lb-who', name + (mine ? ' (you)' : '')), sub = document.createElement('small');
+    sub.textContent = spec ? spec.make + ' ' + spec.model : ''; who.append(sub); add('lb-t', fmtT(ms / 1000));
+  }
+  function draw() {
+    if (!LB.open) return;
+    const d = LB.data, rows = $('lbRows'), me = $('lbMe'), msg = $('lbMsg');
+    rows.textContent = ''; me.textContent = '';
+    if (d) d.rows.forEach((r, i) => { const li = document.createElement('li'); fill(li, i + 1, r); rows.append(li); });
+    me.hidden = !(d && d.me && d.me[0] > d.rows.length); if (!me.hidden) fill(me, d.me[0], d.me.slice(1));
+    msg.hidden = !!(d && d.rows.length);
+    msg.textContent = d ? 'No laps here yet. Set the first one.' : !LB.room?.connected() ? 'Connecting to the leaderboard…' : Date.now() - LB.askedAt > 5000 ? 'The leaderboard isn’t answering. Try again in a minute.' : 'Loading…';
+  }
+  LB.draw = draw;
+
+  let back = null, title = false;
+  const shell = window.ssTitleShell;
+  LB.show = function (trk) {
+    if (LB.open || $('ssSettings')?.open) return;
+    back = document.activeElement; LB.open = true; title = !!shell?.active;
+    if (title) { shell.options = true; $('ssTitle').inert = true; }   // the title screen's own Enter key stands down, as it does for Settings
+    releaseControls(Game);
+    $('lbName').value = LB.name(); $('lbSaved').textContent = '';
+    box.showModal(); $('lbBack').focus({ preventScroll: true });
+    LB.room?.send({ t: 'lbname', id: LB.id, n: LB.name() });
+    pick(trk || TRACK_DEFS[Game.settings?.track]?.id || TRACK_DEFS[0].id, '');
+    LB.timer = setInterval(() => { if (!document.hidden) LB.ask(); if (!LB.data) draw(); }, 6000);
+  };
+  LB.hide = function () {
+    if (!LB.open) return;
+    LB.open = false; clearInterval(LB.timer); box.close(); releaseControls(Game);
+    if (title) { shell.options = false; $('ssTitle').inert = false; shell.refresh?.(); }
+    if (back?.isConnected) back.focus({ preventScroll: true });
+  };
+  $('lbBack').onclick = () => LB.hide();
+  box.oncancel = e => { e.preventDefault(); LB.hide(); };
+  $('lbForm').onsubmit = e => {
+    e.preventDefault();
+    const n = NET.clean($('lbName').value).slice(0, 20).trim();
+    if (!n) { $('lbSaved').textContent = 'Try another name.'; return; }
+    NET.myName = n; NET.newName = false; if (Game.settings) { Game.settings.mpName = n; Game.save(); }
+    if (NET.lobby) NET.push(); NET.dirty = true; NET.renderPanel();
+    $('lbName').value = n; $('lbSaved').textContent = 'Saved';
+    LB.room?.send({ t: 'lbname', id: LB.id, n }); LB.ask();
+  };
+  // Typing a name must not drive the game underneath.
+  const held = new Set();
+  window.addEventListener('keydown', e => {
+    if (!LB.open) return;
+    held.add(e.code); e.stopImmediatePropagation();
+    if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) LB.hide(); }
+  }, true);
+  window.addEventListener('keyup', e => { if (held.delete(e.code) || LB.open) e.stopImmediatePropagation(); }, true);
+  window.addEventListener('blur', () => held.clear());
+  const pollPad = Game.pollPad;
+  Game.pollPad = function () { return LB.open ? null : pollPad.call(this); };
+  const startRace = Game.startRace;   // a host can start the race while someone is reading the board
+  Game.startRace = function (...a) { LB.hide(); LB.rank = null; LB.label(); return startRace.apply(this, a); };
+
+  const entry = (id, cls, text) => { const b = document.createElement('button'); b.type = 'button'; b.id = id; b.className = cls; b.innerHTML = cup + '<span>' + text + '</span>'; b.setAttribute('aria-haspopup', 'dialog'); return b; };
+  if ($('ssTitleSettings')) {
+    const b = entry('ssTitleBoard', 'ss-nav', 'Leaderboard'); b.setAttribute('aria-label', 'Leaderboard'); b.onclick = () => { if (!shell.options) LB.show(); };
+    $('ssTitleSettings').before(b);
+  }
+  const s = entry('rsBoard', 'rs-board', 'Leaderboard'); s.onclick = () => LB.show(); $('hTrk').append(s);
+  const r = entry('rBoard', 'ghost', 'Leaderboard'); r.onclick = () => LB.show(Game.track?.def.id); $('rAgain').after(r);
+  LB.label = () => { r.lastChild.textContent = LB.rank ? 'World #' + LB.rank.rank : 'Leaderboard'; r.setAttribute('aria-label', LB.rank ? 'You are number ' + LB.rank.rank + ' in the world here. Open the leaderboard' : 'Leaderboard'); };
 })();
 Game.init().catch(e => {
   console.error(e);
