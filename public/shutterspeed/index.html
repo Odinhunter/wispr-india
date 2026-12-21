@@ -533,6 +533,17 @@ if (location.hostname === 'ishankabra.com') {
   window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
   va('beforeSend', e => ({ ...e, url: e.url.split(/[?#]/)[0] }));
   const s = document.createElement('script'); s.defer = true; s.src = '/_vercel/insights/script.js'; document.head.append(s);
+  /* Play counts (PostHog): page opened, race started, race finished. No cookies, no recording, no clicks; addresses lose ?query and #hash. */
+  !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagResult isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+  const bare = v => typeof v === 'string' && /^https?:/.test(v) ? v.split(/[?#]/)[0] : v;
+  const clean = o => { if (o) for (const k in o) o[k] = bare(o[k]); };
+  posthog.init('phc_uPxkVXjcMaNXbfkuSVULKe9bjM8qPrDhyJD5UKxgdVBL', {
+    api_host: 'https://us.i.posthog.com', persistence: 'localStorage', person_profiles: 'identified_only',
+    autocapture: false, rageclick: false, capture_pageview: true, capture_pageleave: true, capture_heatmaps: false, capture_dead_clicks: false,
+    capture_exceptions: false, capture_performance: false, disable_session_recording: true, disable_surveys: true, disable_product_tours: true,
+    disable_conversations: true, disable_web_experiments: true, advanced_disable_flags: true, disable_external_dependency_loading: true,
+    before_send: e => { clean(e.properties); clean(e.$set); clean(e.$set_once); return e; }
+  });
 }
 </script>
 </head>
@@ -16438,6 +16449,7 @@ const Game = {
       }
       if (this.countdown <= 0) {
         this.state = 'race'; this.cars.forEach(c => { c.v.allowReverse = true; });
+        this.track_('race_started');
         this.world.setGantry(true); this.flash('Go', 1);
         if (this.touchUI) this.el.lights.classList.add('hidden');
         else this.lightsTimer=setTimeout(() => this.el.lights.classList.add('hidden'), 900);
@@ -16510,6 +16522,12 @@ const Game = {
     releaseControls(this); this.syncTouch?.();
     if (!this.spectate) { this.player.ai = new AIDriver(this.player.v, this.track, 0.8, 7); this.camMode = 'tv'; }
     this.flash('Finished P' + pos, 4);
+    this.track_('race_finished', { position: pos });
+  },
+  /* anonymous play counts on the live site (see the head of index.html); test drives send nothing */
+  track_(name, extra) {
+    if (this.auto || this.driveProfile) return;
+    try { window.posthog?.capture?.(name, { circuit: this.track.def.id, car: this.player.spec.id, mode: this.spectate ? 'watch' : this.mp ? 'online' : 'solo', laps: this.settings.laps, ...extra }); } catch {}
   },
   ranking() { return this.cars.slice().sort((a, b) => b.prog - a.prog); },
   showResults(order = this.ranking()) {
